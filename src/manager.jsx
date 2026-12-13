@@ -164,6 +164,8 @@ function Review({d,busy,act,error}){
         <p className="tiny">Validation covers these cases. Additional defects may still exist.</p>
         <ErrorBox message={error}/>
         <button className="primary full" disabled={busy} onClick={()=>act('release')}>{busy?<Spinner/>:<Link2/>}Approve & create link</button>
+        <button className="secondary full" style={{marginTop:12}} disabled={!!busy} onClick={()=>act('rehearse')}><SquareTerminal/>Rehearse interview</button>
+        <p className="tiny">Try this exercise in a private manager session. It has its own report and does not use a candidate invitation.</p>
         <button className="plain full" onClick={()=>go('new/'+d.id)}>Create another variation</button>
       </aside>
     </div>
@@ -189,7 +191,12 @@ export function Detail({id}){
   async function act(action,params={}){
     if(action!=='detail')wait(action)
     fail('')
-    try{const r=await api(action,{id,...params});set(r);if(action!=='detail')scrollTo(0,0)}
+    try{
+      const r=await api(action,{id,...params})
+      if(action==='rehearse'){go('rehearsal/'+r.id);return}
+      set(r)
+      if(action!=='detail')scrollTo(0,0)
+    }
     catch(e){fail(e.message)}
     finally{wait('')}
   }
@@ -214,7 +221,8 @@ export function Detail({id}){
     {d.state!=='draft'&&<ErrorBox message={error}/>}
     {d.state==='draft'&&<EditorBrief {...{d,act,busy,error}}/>}
     {d.state==='validated'&&<Review {...{d,busy,act,error}}/>}
-    {['ready','live'].includes(d.state)&&<Invitation d={d}/>}
+    {['ready','live'].includes(d.state)&&!d.preview&&<Invitation d={d}/>}
+    {d.preview&&d.state==='live'&&<div className="card block"><h2>Private rehearsal</h2><button className="primary" onClick={()=>go('rehearsal/'+d.id)}>Resume rehearsal</button></div>}
     {d.state==='finished'&&<Report {...{d,busy,act}}/>}
     {d.state==='archived'&&<div className="card block"><p>This assessment is archived. Restore it to access its details.</p></div>}
     {archive&&<Modal title="Archive assessment?" close={()=>confirm(false)}>

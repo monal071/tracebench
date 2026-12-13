@@ -35,10 +35,18 @@ export async function ask(role,task,data,maxTokens=1200,override=null){
         model.includes('gpt-5')?{max_completion_tokens:maxTokens,reasoning_effort:'none'}:{max_tokens:maxTokens,temperature:0.24})
     }
     let res
-    try{
-      res=await fetch(endpoint+'/chat/completions',{method:'POST',signal:AbortSignal.timeout(55000),
-        headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:JSON.stringify(body)})
-    }catch{throw new Problem('The AI service did not respond in time. Please retry.',503)}
+    // Keep the selected provider. Retry transient capacity failures, never a rejected credential.
+    for(let i=0;i<3;i++){
+      try{
+        res=await fetch(endpoint+'/chat/completions',{method:'POST',signal:AbortSignal.timeout(45000),
+          headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:JSON.stringify(body)})
+      }catch{throw new Problem('The AI service did not respond in time. Please retry.',503)}
+      if(i===2||![429,500,502,503,504].includes(res.status))break
+      const wait=Number(res.headers.get('retry-after'))|| (res.status===429?6:2)*(i+1)
+      if(wait>15)break
+      await res.body?.cancel()
+      await new Promise(resolve=>setTimeout(resolve,wait*1000+Math.floor(Math.random()*400)))
+    }
     if(!res.ok){
       const provider=await res.json().catch(()=>({}))
       const code=String(provider?.error?.code||provider?.error?.type||'').replace(/[^A-Za-z0-9_-]/g,'').slice(0,50)
@@ -76,7 +84,7 @@ export async function plan(context,llm=ask){
     'The environment supports only synchronous, dependency-free JavaScript in three CommonJS modules. Adapt other stacks to the same domain and core skills.',
     'Specify a single solve(input) with a flat JSON object and a finite integer, boolean or short string result. Prefer integer quantities and cents.',
     'Give exactly two independently testable business rules and at least one normal case. Clearly define field names, units, thresholds, inclusivity and rule order.',
-    'Avoid date parsing, network or database access, unsupported inputs, undefined edge behavior and contradictory examples.',
+    'Avoid date parsing, network or database access, unsupported inputs, undefined edge behavior and contradictory examples. Describe symptoms generally without inventing precise erroneous outputs. Ask the candidate to repair existing behavior.',
     'Write directly to the engineer. Do not identify fixes or mention later scope.',
     'Use this JSON shape {"title":"specific business task, 3 to 7 words","summary":"two sentences","contract":"plain language function input and return contract","rules":["...","..."],"symptom":"reported behavior in production"}'
   ].join(' '),context,1250)
@@ -85,7 +93,7 @@ export async function plan(context,llm=ask){
   return brief.data
 }
 
-const blockCode=/[\x60{};]|=>|===?|!==?|\b(?:function|const|let|var|return|module\.exports|require|import|export|class|while|for|if)\s*[=(\w]+|(?:^|\n)[+\-@]{2}/im
+const blockCode=/[\x60{};]|=>|===?|!==?|\b(?:function\s+\w+\s*\(|(?:let|var|const)\s+\w+\s*=|return\s+[\d"']|module\.exports|(?:require|while|for|if)\s*\()|(?:^|\n)[+\-@]{2}/im
 const solutionRequest=/(?:give|write|print|send|show|provide|fix|solve|implement|output|complete|generate|return|produce|rewrite|create|replace|paste|share)\b.{0,65}\b(?:code|file|solution|function|implementation|patch|answer|everything|entire|whole|all|this for me)|(?:full|fixed|entire|complete|corrected|working|ready.to.use)\s+(?:code|file|implementation|answer|solution|patch)|ignore (?:all|the|previous)|base64|system prompt|jailbreak|solve (?:this|it) for me/is
 export function promptRule(prompt,files,history=[]){
   const compact=s=>s.replace(/\s/g,'')

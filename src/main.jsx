@@ -59,7 +59,7 @@ function App(){
     }else api('identity').then(r=>setAuth(r.manager)).catch(e=>{setErr(e.message);setAuth(false)})
   },[page==='invite',page==='unlock'])
   useEffect(()=>{document.title=({invite:'Interview room',new:'New assessment',reports:'Reports',assessment:'Assessment details'}[page]||'Assessments')+' · Tracebench'},[page])
-  if(page==='invite')return <Room id={id} invite={invite} key={id}/>
+  if(page==='invite'||page==='rehearsal')return <Room id={id} invite={invite} key={id}/>
   if(auth===null)return <Loading/>
   if(!auth)return <SignIn error={err} onLogin={()=>setAuth(true)}/>
   return <>
@@ -69,7 +69,7 @@ function App(){
         <a href="#reports" className={page==='reports'?'current':''}>Reports</a></nav>
       <div className="row user">
         <button aria-label="AI settings" className="plain ai-settings" onClick={()=>configure(true)}><Settings2/><span>AI settings</span>{provider?.connected&&<i/>}</button>
-        <button className="plain" onClick={()=>help(true)}><BookOpen/><span>Guide</span></button>
+        <button className="plain" aria-label="Guide" onClick={()=>help(true)}><BookOpen/><span>Guide</span></button>
         <button className="plain profile" aria-label="Account" onClick={()=>toggle(!menu)}><span className="avatar">HM</span><ChevronDown size={14}/></button>
         {menu&&<div className="menu card"><h3>Hiring manager</h3>
           <button className="plain" onClick={async()=>{await api('logout');setAuth(false);go('');toggle(false)}}><LogOut/>Sign out</button></div>}

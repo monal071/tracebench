@@ -80,6 +80,10 @@ export function Room({id,invite}){
   }
   function accept(next){
     if(!cur.current?.changed&&next.changed)showChange(true)
+    if(next.preview&&next.state==='live'&&!active.current){
+      files.current={...next.files}
+      active.current=true;enter(true);share(true)
+    }
     cur.current=next;update(next)
     offset.current=next.now-Date.now()
     if(next.deadline)tick(Math.max(0,Math.ceil((next.deadline-next.now)/1000)))
@@ -194,13 +198,14 @@ export function Room({id,invite}){
   }
   if(!session)return error?<main className="standalone card"><Logo/><h2>Unable to open this session</h2><ErrorBox message={error}/><button className="secondary" onClick={refresh}><RefreshCw/>Try again</button></main>:<Loading>Opening assessment…</Loading>
   if(session.state==='finished')return <main className="standalone card"><Logo/><span className="tile big good"><CircleCheck/></span>
-    <h1>Assessment submitted</h1><p>{session.title}</p><p>{session.reason==='timeout'?'Time expired. Your last saved work was submitted.':'Your code, test results and interview responses were saved.'} You can close this tab.</p></main>
+    <h1>{session.preview?'Rehearsal complete':'Assessment submitted'}</h1><p>{session.title}</p><p>{session.reason==='timeout'?'Time expired. Your last saved work was submitted.':'Your code, test results and interview responses were saved.'} You can close this tab.</p>
+    {session.preview&&<a className="getkey" href={'#assessment/'+id}>View rehearsal report →</a>}</main>
   if(!running)return <Start session={session} connect={connect} waiting={waiting} error={error}/>
   return <div className="room">
     <header className="room-header">
       <Logo small/><div className="room-name" title={session.title}>{session.title}</div>
       <button className="plain" onClick={()=>show('brief')}><BookOpen/>Brief</button>
-      <span className="screen-label"><MonitorUp size={15}/>{sharing?'Sharing':'Paused'}</span>
+      <span className="screen-label"><MonitorUp size={15}/>{session.preview?'Manager rehearsal':sharing?'Sharing':'Paused'}</span>
       <span className={'clock '+(left<300?'urgent':'')}><Timer size={16}/>{duration(left)}</span>
       <button className="run" onClick={run} disabled={!!busy||!sharing}>{busy==='run'?<Spinner/>:<Play/>}Run tests</button>
       <button className="primary" disabled={!!busy} onClick={()=>show('finish')}>Submit</button>
@@ -225,7 +230,7 @@ export function Room({id,invite}){
     </main>
     {modal==='brief'&&<Modal title="Assessment brief" close={()=>show('')}><Brief brief={session.brief} change={session.change}/></Modal>}
     {modal==='finish'&&<Modal title="Submit assessment?" close={()=>{if(!busy)show('')}}>
-      <p>We’ll run the current tests on your latest code and end screen sharing. You won’t be able to edit after submitting.</p>
+      <p>We’ll run the current tests on your latest code. You won’t be able to edit after submitting.</p>
       {!session.changed&&<p className="notice">You haven’t reached the scope change yet. Continue the interview to complete that part.</p>}
       <ErrorBox message={error}/>
       <div className="actions"><button className="plain" disabled={!!busy} onClick={()=>show('')}>Keep working</button>

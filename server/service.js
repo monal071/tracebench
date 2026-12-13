@@ -17,12 +17,12 @@ const entry=(by,body)=>({by,text:body,at:stamp()})
 function summary(d){
   const {id,created,state,brief,context,candidate,finished,deadline}=d
   const last=d.runs?.at(-1)
-  return {id,created,state,title:brief.title,primary:context.primary,minutes:context.minutes,candidate,finished,deadline,
+  return {id,created,state,preview:!!d.preview,title:brief.title,primary:context.primary,minutes:context.minutes,candidate,finished,deadline,
     report:!!d.report,passed:last?.passed,total:last?.total}
 }
 export function candidateView(d){
   const {state,brief,context,started,deadline,changed,finished,reason}=d
-  const view={state,title:brief.title,minutes:context.minutes,now:stamp(),finished,reason}
+  const view={state,title:brief.title,minutes:context.minutes,now:stamp(),finished,reason,preview:!!d.preview}
   if(state!=='live')return view
   return {...view,started,deadline,brief,files:d.files,chat:d.chat,assistant:d.assistant,
     change:changed?d.exercise.change:undefined,latest:d.runs.at(-1),runCount:d.runs.length,changed,
@@ -108,8 +108,14 @@ async function expire(rec,llm){
   }
   return rec
 }
+function begin(d,name,device){
+  const start=stamp()
+  Object.assign(d,{state:'live',candidate:name,device:hash(device),started:start,
+    deadline:start+d.context.minutes*60000,files:{...d.exercise.starter},events:[],runs:[],assistant:[],
+    chat:[entry('manager',d.exercise.welcome)],editLog:[],edits:0,asked:[],probedEdits:0,lastProbe:0,sharing:true})
+}
 const configActions=new Set(['provider','connect','disconnect'])
-const staff=new Set(['list','detail','propose','approve','release','report','archive','restore',...configActions])
+const staff=new Set(['list','detail','propose','approve','release','report','archive','restore','rehearse',...configActions])
 export async function service(b,auth,override){
   const action=b.action
   if(staff.has(action))assert(auth.manager,'Please sign in with your manager key.',401)
@@ -131,7 +137,9 @@ export async function service(b,auth,override){
   assert(typeof b.id==='string','Missing assessment ID.')
   let rec=await read(b.id)
   assert(rec,'Assessment not found.',404)
-  if(!staff.has(action)){
+  if(rec.data.preview){
+    assert(auth.manager,'Manager access is required for a rehearsal.',403)
+  }else if(!staff.has(action)){
     assert(typeof b.invite==='string'&&equal(rec.data.inviteHash,hash(b.invite)),'This invitation is invalid or no longer available.',404)
     const initial=rec.data
     llm=override||modelFor(()=>sessionKey(initial,b.invite))
@@ -141,6 +149,14 @@ export async function service(b,auth,override){
   const {data:d,tag}=rec
   if(staff.has(action)){
     if(action==='detail')return managerView(d,auth.credential)
+    if(action==='rehearse'){
+      assert(['validated','ready'].includes(d.state)&&d.validated,'Validate the exercise before rehearsal.')
+      const rehearsal={id:unique(16),preview:true,created:stamp(),context:d.context,brief:d.brief,exercise:d.exercise}
+      begin(rehearsal,'Manager rehearsal',auth.device||unique())
+      event(rehearsal,'manager_rehearsal','No candidate invitation or screen sharing')
+      await persist(rehearsal)
+      return {id:rehearsal.id}
+    }
     if(action==='report'){
       assert(d.state==='finished','This session is still open.')
       if(!d.report)await analyze(d,tag,llm)
@@ -173,10 +189,7 @@ export async function service(b,auth,override){
   if(action==='room'||d.state==='finished')return candidateView(d)
   if(action==='start'){
     assert(d.state==='ready'&&b.consent===true&&auth.device,'Consent and screen sharing are required.')
-    const start=stamp()
-    Object.assign(d,{state:'live',candidate:text(b.name,90,2),device:hash(auth.device),started:start,
-      deadline:start+d.context.minutes*60000,files:{...d.exercise.starter},events:[],runs:[],assistant:[],
-      chat:[entry('manager',d.exercise.welcome)],editLog:[],edits:0,asked:[],probedEdits:0,lastProbe:0,sharing:true})
+    begin(d,text(b.name,90,2),auth.device)
     event(d,'consent_and_screen_share', ['monitor','window','browser'].includes(b.surface)?b.surface:'selected surface')
     await persist(d,tag)
     return candidateView(d)

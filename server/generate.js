@@ -16,7 +16,7 @@ const directions=[
   'For each module give the full CORRECT code and ONE exact unique substring of it in correct, with a broken replacement that introduces a realistic independent logic defect. Neither mutation may throw or break syntax.',
   'The two bugs must be independently detectable. Prefer a threshold off-by-one and a wrong constant or incorrect calculation on a different conditional branch. No giveaway comments.',
   'Give 6 to 8 distinct base cases, each with a useful behavioral name and flat JSON input. Include an unaffected passing control, an input detecting ONLY bug 1, another detecting ONLY bug 2, exact thresholds, both sides, combinations. The correct code must return a finite integer, short string or boolean.',
-  'Create one small but meaningful new business requirement (for example a changed threshold or fee). Use the existing input contract. Give a clear complete candidate-facing change and full updated correct code for one file as revision. The other correct files stay unchanged.',
+  'Create one small but meaningful new business requirement, such as a fee or threshold adjustment. Use the existing input contract. Give a precise candidate-facing change explicitly naming the original rule, the new rule and that other rules are unchanged. Include full updated correct code for one file as revision. The other correct files stay unchanged.',
   'Extra must have 2 new distinct cases testing this change, at least one that gives a DIFFERENT result under the new rule. Do not include expected values. The system computes them.',
   'Shape: {"index":"...","modules":[{"name":"first.js","code":"...","correct":"exact snippet","broken":"...","cause":"explanation"},{"name":"second.js","code":"...","correct":"...","broken":"...","cause":"..."}],"cases":[{"name":"...","input":{}}],"change":"...","revision":{"name":"first.js","code":"..."},"extra":[{"name":"...","input":{}}]}.'
 ].join(' ')
@@ -74,10 +74,14 @@ export async function generate(d,llm=ask){
       previous=draft
       const ex=await validateExercise(draft)
       const audit=await llm('independent software QA lead',[
-        'Review this exercise against the approved brief. Trace the correct solution and revised solution on the supplied inputs. Check rules, edge cases, expected results, isolated defects, and scope meaning.',
+        'There are TWO different specifications for separate stages. Independently check each stage. Phase 1: compare original.correct and original.tests to original.rules. The starter is INTENTIONALLY wrong only per the two documented bugs.',
+        'Phase 2: a product manager formally OVERRIDES one of the original rules. Apply revised.override as the highest priority requirement. Compare revised.correct and revised.tests ONLY against this NEW specification, retaining other unchanged rules. A change in threshold, result or fee between phases is REQUIRED and is not a contradiction.',
+        'The scenario symptom is motivation only. Test names can describe an input. Check actual input and expected values against the applicable specification. No guessing from labels.',
         'Only reject real errors: unintended failures for valid inputs, contradictory tests, a leaked solution, undisclosed defects, unsafe behavior or a revision that does not implement the change. Ignore stylistic preferences.',
         'Return {"valid":true,"reason":"short evidence"} on success, or {"valid":false,"reason":"specific correction needed"}.'
-      ].join(' '),{brief:d.brief,exercise:ex},950)
+      ].join(' '),{contract:d.brief.contract,
+        original:{rules:d.brief.rules,correct:ex.reference,tests:ex.base,starter:ex.starter,bugs:ex.bugs},
+        revised:{override:ex.change,correct:ex.revised,tests:ex.updated}},1200)
       assert(audit.valid===true && typeof audit.reason==='string'&&audit.reason.trim(),'QA review: '+String(audit.reason||'Could not verify implementation.').slice(0,390))
       ex.audit=audit.reason.slice(0,600)
       const [welcome,announcement]=await Promise.all([manager({...d,exercise:ex},'intro',llm),manager({...d,exercise:ex},'change',llm)])
