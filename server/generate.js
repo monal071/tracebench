@@ -17,7 +17,7 @@ const directions=[
   'The two bugs must be independently detectable. Prefer a threshold off-by-one and a wrong constant or incorrect calculation on a different conditional branch. No giveaway comments.',
   'Give 6 to 8 distinct base cases, each with a useful behavioral name and flat JSON input. Include an unaffected passing control, an input detecting ONLY bug 1, another detecting ONLY bug 2, exact thresholds, both sides, combinations. The correct code must return a finite integer, short string or boolean.',
   'Create one small but meaningful new business requirement, such as a fee or threshold adjustment. Use the existing input contract. Give a precise candidate-facing change explicitly naming the original rule, the new rule and that other rules are unchanged. Include full updated correct code for one file as revision. The other correct files stay unchanged.',
-  'Extra must have 2 new distinct cases testing this change, at least one that gives a DIFFERENT result under the new rule. Do not include expected values. The system computes them.',
+  'Extra must have 2 new distinct cases testing this change, at least one that gives a DIFFERENT result under the new rule. Use input values that never appeared in cases. Avoid including the expected outcome in names. Do not include expected values. The system computes them.',
   'Shape: {"index":"...","modules":[{"name":"first.js","code":"...","correct":"exact snippet","broken":"...","cause":"explanation"},{"name":"second.js","code":"...","correct":"...","broken":"...","cause":"..."}],"cases":[{"name":"...","input":{}}],"change":"...","revision":{"name":"first.js","code":"..."},"extra":[{"name":"...","input":{}}]}.'
 ].join(' ')
 
@@ -26,6 +26,37 @@ async function evaluate(files,cases) {
   const failure=rows.find(t=>t.error)
   assert(!failure,'Execution error: '+failure?.error)
   return rows.map(t=>t.actual)
+}
+const inputKey=input=>JSON.stringify(Object.entries(input).sort(([a],[b])=>a.localeCompare(b)))
+function distinct(cases,seen=new Set()){
+  return cases.filter(({input})=>{
+    const key=inputKey(input)
+    if(seen.has(key))return false
+    seen.add(key)
+    return true
+  })
+}
+
+// A model can repeat threshold cases across phases. Preserve those as
+// regressions and derive extra integer boundary neighbors when needed.
+// Only deterministic, executable neighbors enter the independent QA review.
+function neighbors(cases,seen){
+  const examples=[]
+  for(const {input} of cases){
+    for(const [name,value] of Object.entries(input)){
+      const values=typeof value==='boolean'?[!value]:
+        Number.isSafeInteger(value)?[value+1,value-1,value+2,value-2].filter(v=>v>=0&&Number.isSafeInteger(v)):[]
+      for(const v of values){
+        const next={...input,[name]:v}
+        const key=inputKey(next)
+        if(seen.has(key))continue
+        seen.add(key)
+        examples.push({name:'Boundary check '+(examples.length+1)+' · '+name+' = '+v,input:next})
+        if(examples.length>=16)return examples
+      }
+    }
+  }
+  return examples
 }
 export async function validateExercise(raw){
   const spec=parse(design,raw)
@@ -42,11 +73,23 @@ export async function validateExercise(raw){
   const {revision,change}=spec
   assert(Object.hasOwn(reference,revision.name),'Revision must update one existing module.')
   const revised={...reference,[revision.name]:revision.code}
-  const all=[...spec.cases,...spec.extra],n=spec.cases.length
-  assert(new Set(all.map(c=>JSON.stringify(Object.entries(c.input).sort()))).size===all.length,'Test inputs must be unique.')
+  const seen=new Set()
+  const originals=distinct(spec.cases,seen)
+  const extras=distinct(spec.extra,seen)
+  const pool=neighbors([...spec.extra,...originals],seen)
+  if(originals.length<5)originals.push(...pool.splice(0,5-originals.length))
+  assert(originals.length>=5,'Give at least five unique base test inputs.')
+  const n=originals.length
+  if(extras.length<2)extras.push(...pool.splice(0,2-extras.length))
+  const all=[...originals,...extras]
   const expected=await evaluate(reference,all)
   const changed=await evaluate(revised,all)
-  const base=spec.cases.map((t,i)=>({...t,expected:expected[i]}))
+  if(!changed.slice(n).some((v,i)=>v!==expected[n+i])&&pool.length){
+    const before=await evaluate(reference,pool),after=await evaluate(revised,pool)
+    const k=after.findIndex((v,i)=>v!==before[i])
+    if(k>=0){all.push(pool[k]);changed.push(after[k]);expected.push(before[k])}
+  }
+  const base=originals.map((t,i)=>({...t,expected:expected[i]}))
   const updated=all.map((t,i)=>({...t,expected:changed[i]}))
   const broken=await evaluate(starter,base)
   assert(broken.some((v,i)=>v===expected[i]),'Include at least one passing control case.')

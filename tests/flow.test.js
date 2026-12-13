@@ -182,3 +182,10 @@ test('a manager rehearsal is separate from the real invitation and inaccessible 
   await assert.rejects(service({action:'room',id:preview,invite},device),/Manager access/)
   assert.equal((await service({action:'room',id,invite},device)).state,'ready')
 })
+test('duplicate model cases become unique reviewed boundary inputs, keeping a changed-rule witness',async()=>{
+  const x=await validateExercise({...project,extra:[c(600,true),c(250,true)]})
+  assert.equal(x.updated.length,8)
+  assert.equal(new Set(x.updated.map(t=>JSON.stringify(t.input))).size,x.updated.length)
+  const old=await runTests(x.reference,x.updated.slice(x.base.length))
+  assert.ok(old.passed<old.total)
+})
