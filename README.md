@@ -9,8 +9,8 @@ A debugging interview for one hiring workspace. Managers generate and approve a 
 1. Sign in with the private manager launcher or your workspace key. Keep this separate from candidate invitations. A manager session lasts seven days.
 2. Open **AI settings**. Select a Gemini model, enter a key from [Google AI Studio](https://aistudio.google.com/apikey) and use **Test & save**. This makes a real request and verifies the encrypted settings can be read back. Checks and interviews consume the selected account's quota.
 3. Choose **New assessment**, enter the job and business rules, or use the editable example. Pick the duration and generate the brief.
-4. Review the input contract, symptoms and rules. **Approve & generate code** builds the exercise. Review all three files, test inputs and expected results, the two intentional bugs and the future requirement.
-5. **Rehearse interview** starts an independent manager-only copy with its own timer and report. It never consumes an invitation and does not request screen access. Use **Approve & create link** on the original to issue one private invitation. **New variation** copies role details into a new generation request.
+4. Review the input contract, symptoms and rules. **Approve & generate code** builds the exercise. Review the seven editable files, test inputs and expected results, the two intentional bugs and the future requirement.
+5. **Approve & validate** repeats the execution checks on the reviewed files and requests a separate AI assessment. **Rehearse interview** starts an independent manager-only copy with its own timer and report. It never consumes an invitation and does not request screen access. Use **Create candidate link** on the original to issue one private invitation. **New variation** copies role details into a new generation request.
 6. The candidate opens the link on desktop over HTTPS, enters their name, consents and shares a surface. Use the same browser profile if reconnecting. The server clock keeps running during interruptions.
 7. Open **Reports** to inspect AI observations, full chat, prompts, activity, diffs and runs. Export the supporting JSON or print the selected view. Archive rehearsals or old assessments to move them out of the active list. Archiving pauses unused invitations and retains the data.
 
@@ -26,7 +26,7 @@ A debugging interview for one hiring workspace. Managers generate and approve a 
 | Execution | Acorn syntax checks, fresh QuickJS WebAssembly contexts per input, CPU interrupt, memory and stack bounds. No host filesystem or networking is exposed to candidate code. Test comparisons run outside the guest. |
 | Credentials | Private settings use AES-256-GCM, random nonces, distinct HKDF keys for inference and link recovery, and per-interview wrapping. The manager session and invitation are bearer credentials. Never put either in a public issue or screenshot. |
 
-The state sequence is `draft → validated → ready → live → finished`. Managers can archive inactive records. Only validated records can issue an invitation. The first start binds a candidate session to a browser cookie. Reports and reference implementations are never included in candidate responses.
+The state sequence is `draft → review → validated → ready → live → finished`. Managers can archive inactive records. Only validated records can issue an invitation. The first start binds a candidate session to a browser cookie. Reports and reference implementations are never included in candidate responses.
 
 ### Validation and scope
 
@@ -34,7 +34,16 @@ The model authors a correct synchronous CommonJS function, two helper modules an
 
 **100% Validated** means all configured checks passed. Finite tests and AI review cannot prove the absence of other bugs. Check the supplied business rules and cases yourself.
 
-The change is issued once, on the first improved test run, the second manual run, or 55% elapsed time during an active session. The server then applies the new suite. The current code is executed again at submission. If the candidate submits early, the report preserves the fact that no change was attempted. A closed browser is finalized on the next request to that session or a dashboard refresh after its deadline. A failed report request leaves a saved submission and a retry action.
+The change is issued once an improved run fixes at least one of the two isolated cases, or at 55% elapsed time during an active session. The report preserves changes on either side of that event. The server then applies the new suite. The current code is executed again at submission. If the candidate submits early, the report preserves the fact that no change was attempted. A closed browser is finalized on the next request to that session or a dashboard refresh after its deadline. A failed report request leaves a saved submission and a retry action.
+
+### Reviewing the project
+
+- New assessments run through index.js, a form adapter, request handler, per-test in-memory document store, service and two generated business modules. **Try input** runs custom values through these files without changing the official results. Existing invitations retain their original files. There is no external database inside the execution sandbox.
+- Both interviewers accept directed replies. The architect uses syntax locations, recent edits, tests and conversation. Approved vocabulary and visible identifiers constrain generated questions. If a question fails these checks a contextual probe is substituted.
+- The owner can open **Reviewer access** to create one isolated 72-hour workspace with 45 AI requests. Copy its link once. The reviewer can run the complete workflow with the configured provider. They cannot read owner records, change settings, send server email, create batches or invite other managers. Revocation ends access, including reviewer candidate links. Use a different browser profile for testing.
+- **Create candidate variations** queues up to 15 separately reviewable briefs, one per label. Leave the tab open while generating. Each label resumes an existing draft within its batch. The subsequent approvals remain manual. Use anonymous labels. The owner can open a local email draft or configure Resend and send a single invitation manually from the UI.
+- The dashboard refreshes the current candidate's latest code and activity while they work. A browser tab share allows a local four-color marker check. A hidden, covered or resized tab can affect this observation. Windows and monitor shares have no marker verification. Pixels are neither transmitted nor stored. Browser events and inferred locations can be inaccurate.
+- An assessment must be approved again if it is regenerated. Validation can be retried after a service failure. Do not use the owner key or a real applicant's session in a reviewer demonstration.
 
 ### Local development
 
@@ -62,6 +71,7 @@ Import the repository as a Vite project. Connect a **private** Blob store to the
 | Server variable | Purpose |
 | --- | --- |
 | `BLOB_STORE_ID` | Private Blob store using project OIDC. A server-only `BLOB_READ_WRITE_TOKEN` is also supported. |
+| `RESEND_API_KEY`, `INVITE_FROM`, `APP_ORIGIN` | Optional. Verified sender and HTTPS root of your deployment. On Vercel the production URL is the fallback. Disable email click tracking for private invitations. |
 | `MANAGER_KEY` | Override the installation verifier. Use 32 random bytes in hex. Changing this invalidates existing manager access and may prevent recovering old invitations. |
 | `KEY_PEPPER` | Optional extra high-entropy server secret. Set before the first credential is stored. Treat a change like a manager-key rotation. |
 | `GEMINI_API_KEY` | Optional Google credential when no key is stored through manager settings. |

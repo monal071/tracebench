@@ -1,3 +1,4 @@
+import {layered} from './layers.js'
 import { z } from 'zod'
 import {ask,manager} from './ai.js'
 import {runTests} from './runner.js'
@@ -60,8 +61,8 @@ function neighbors(cases,seen){
 }
 export async function validateExercise(raw){
   const spec=parse(design,raw)
-  const reference={'index.js':spec.index}
-  const starter={...reference}
+  let reference={'index.js':spec.index}
+  let starter={...reference}
   const bugs=[]
   for(const m of spec.modules){
     assert(!Object.hasOwn(reference,m.name),'Each file needs a different name.')
@@ -72,7 +73,7 @@ export async function validateExercise(raw){
   }
   const {revision,change}=spec
   assert(Object.hasOwn(reference,revision.name),'Revision must update one existing module.')
-  const revised={...reference,[revision.name]:revision.code}
+  let revised={...reference,[revision.name]:revision.code}
   const seen=new Set()
   const originals=distinct(spec.cases,seen)
   const extras=distinct(spec.extra,seen)
@@ -82,7 +83,11 @@ export async function validateExercise(raw){
   const n=originals.length
   if(extras.length<2)extras.push(...pool.splice(0,2-extras.length))
   const all=[...originals,...extras]
+  const cores=[reference,starter,revised]
+  ;[reference,starter,revised]=cores.map(files=>layered(files,all))
   const expected=await evaluate(reference,all)
+  const direct=await evaluate(cores[0],all)
+  assert(expected.every((v,i)=>v===direct[i]),'Transport changed outputs.')
   const changed=await evaluate(revised,all)
   if(!changed.slice(n).some((v,i)=>v!==expected[n+i])&&pool.length){
     const before=await evaluate(reference,pool),after=await evaluate(revised,pool)
@@ -100,6 +105,7 @@ export async function validateExercise(raw){
     const witness=base.find((c,k)=>partial[k]!==c.expected&&isolated[k]===c.expected&&broken[k]!==c.expected)
     assert(witness,'Add a test isolating only the defect in '+bug.file)
     bugs[i].witness=witness.name
+    bugs[i].caseIndex=base.indexOf(witness)
   }
   assert(changed.slice(n).some((v,i)=>v!==expected[n+i]),'New cases do not exercise the scope change.')
   for(const [files,tests] of [[reference,base],[revised,updated]]){
@@ -113,26 +119,35 @@ export async function generate(d,llm=ask){
   for(let attempt=0;attempt<3;attempt++){
     try{
       const draft=await llm('assessment code author',directions,{brief:d.brief,skills:[d.context.primary,d.context.secondary],
-        variation:unique(5),previous,correction:problem},5000)
+        variation:unique(5),previous,correction:problem||d.validationError},5000)
       previous=draft
       const ex=await validateExercise(draft)
-      const audit=await llm('independent software QA lead',[
-        'There are TWO different specifications for separate stages. Independently check each stage. Phase 1: compare original.correct and original.tests to original.rules. The starter is INTENTIONALLY wrong only per the two documented bugs.',
-        'Phase 2: a product manager formally OVERRIDES one of the original rules. Apply revised.override as the highest priority requirement. Compare revised.correct and revised.tests ONLY against this NEW specification, retaining other unchanged rules. A change in threshold, result or fee between phases is REQUIRED and is not a contradiction.',
-        'The scenario symptom is motivation only. Test names can describe an input. Check actual input and expected values against the applicable specification. No guessing from labels.',
-        'Only reject real errors: unintended failures for valid inputs, contradictory tests, a leaked solution, undisclosed defects, unsafe behavior or a revision that does not implement the change. Ignore stylistic preferences.',
-        'Return {"valid":true,"reason":"short evidence"} on success, or {"valid":false,"reason":"specific correction needed"}.'
-      ].join(' '),{contract:d.brief.contract,
-        original:{rules:d.brief.rules,correct:ex.reference,tests:ex.base,starter:ex.starter,bugs:ex.bugs},
-        revised:{override:ex.change,correct:ex.revised,tests:ex.updated}},1200)
-      assert(audit.valid===true && typeof audit.reason==='string'&&audit.reason.trim(),'QA review: '+String(audit.reason||'Could not verify implementation.').slice(0,390))
-      ex.audit=audit.reason.slice(0,600)
-      const [welcome,announcement]=await Promise.all([manager({...d,exercise:ex},'intro',llm),manager({...d,exercise:ex},'change',llm)])
-      return {...ex,welcome,announcement}
+      return {exercise:ex,source:draft}
     }catch(e){
       if(!(e instanceof Problem)||e.status===503)throw e
       problem=e.message
     }
   }
   throw new Problem('Validation stopped. '+problem+' Generate again or adjust the brief.',422)
+}
+
+export async function certify(d,llm=ask){
+  // Rebuild using the immutable, server-side draft. Never trust browser code.
+  const ex=await validateExercise(d.pendingSource)
+  for(const key of ['starter','reference','revised','base','updated','bugs','change']){
+    assert(JSON.stringify(ex[key])===JSON.stringify(d.exercise[key]),'Code changed. Generate a new project for review.',409)
+  }
+  const audit=await llm('independent software QA lead',[
+    'There are TWO different specifications for separate stages. Independently check each stage. Phase 1: compare original.correct and original.tests to original.rules. The starter is INTENTIONALLY wrong only per the two documented bugs.',
+    'Phase 2: a product manager formally OVERRIDES one of the original rules. Apply revised.override as the highest priority requirement. Compare revised.correct and revised.tests ONLY against this NEW specification, retaining other unchanged rules. A change in threshold, result or fee between phases is REQUIRED and is not a contradiction.',
+    'The scenario symptom is motivation only. Test names can describe an input. Check actual input and expected values against the applicable specification. No guessing from labels.',
+    'Only reject real errors: unintended failures for valid inputs, contradictory tests, a leaked solution, undisclosed defects, unsafe behavior or a revision that does not implement the change. Ignore stylistic preferences.',
+    'Return {"valid":true,"reason":"short evidence"} on success, or {"valid":false,"reason":"specific correction needed"}.'
+  ].join(' '),{contract:d.brief.contract,
+    original:{rules:d.brief.rules,correct:ex.reference,tests:ex.base,starter:ex.starter,bugs:ex.bugs},
+    revised:{override:ex.change,correct:ex.revised,tests:ex.updated}},1200)
+  assert(audit.valid===true && typeof audit.reason==='string'&&audit.reason.trim(),'QA review: '+String(audit.reason||'Could not verify implementation.').slice(0,390))
+  ex.audit=audit.reason.slice(0,600)
+  const [welcome,announcement]=await Promise.all([manager({...d,exercise:ex},'intro',llm),manager({...d,exercise:ex},'change',llm)])
+  return {...ex,welcome,announcement}
 }

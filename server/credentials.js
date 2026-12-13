@@ -26,14 +26,14 @@ export function unseal(key,token,aad){
   }catch{throw new Problem('The workspace key was rotated. Reconnect Gemini and create a new invitation.',409)}
 }
 export const aiKey=secret=>derive(secret,'workspace-inference')
-export function issue(d,credential){
+export function issue(d,credential,inferenceKey=aiKey(credential)){
   const token=unique(24)
   d.inviteHash=hash(token)
   d.sealedInvite=seal(derive(credential,'manager-invite'),token,d.id)
-  d.sealedAI=seal(derive(token,'session-inference'),aiKey(credential),d.id)
+  d.sealedAI=seal(derive(token,'session-inference'),inferenceKey,d.id)
 }
 export function managerView(d,credential){
-  const {sealedInvite,sealedAI,device,inviteHash,...out}=d
+  const {sealedInvite,sealedAI,device,inviteHash,pendingSource,probeFiles,lastEdits,scopeFiles,workspace,...out}=d
   if(sealedInvite&&['ready','live'].includes(d.state)){
     try{out.invite=unseal(derive(credential,'manager-invite'),sealedInvite,d.id).toString()}
     catch{out.keyChanged=true}

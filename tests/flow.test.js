@@ -44,6 +44,7 @@ async function open(){
   const id=d.id
   await assert.rejects(manager('release',{id}),/Validate/)
   await manager('approve',{id,brief})
+  await manager('validate',{id})
   const link=await manager('release',{id})
   const candidate=(action,params={},llm=language)=>service({action,id,invite:link.invite,...params},device,llm)
   await assert.rejects(candidate('start',{name:'Test'}),/Consent/)
@@ -103,6 +104,9 @@ test('invitations, private device, assistant rules, architect, revised tests, fi
   const detail=await manager('detail',{id})
   assert.equal(detail.runs.at(-1).passed,8)
   assert.match(detail.diff,/extra.js/)
+  assert.match(detail.adaptationDiff,/extra.js/)
+  assert.match(detail.beforeDiff,/base.js/)
+  assert.doesNotMatch(detail.adaptationDiff,/base.js/)
   assert.ok(detail.report.summary)
   assert.equal(detail.assistant.length,4)
   const evidence=calls.find(c=>c.role.includes('reviewer')).data
@@ -128,7 +132,7 @@ test('elapsed time changes the exercise and deadline ignores late code even when
   const expired=await candidate('run',{files:{...start.files,'index.js':''}},async()=>{throw Error('offline')})
   assert.equal(expired.reason,'timeout')
   const d=await manager('detail',{id})
-  assert.equal(d.files['index.js'],project.index)
+  assert.equal(d.files['service.js'],project.index)
   assert.ok(d.reportError)
   assert.ok((await manager('report',{id})).report)
 })
@@ -169,6 +173,7 @@ test('private provider settings reject unauthorized reads and writes and never r
 test('a manager rehearsal is separate from the real invitation and inaccessible to candidates',async()=>{
   const {id}=await manager('propose',{context})
   await manager('approve',{id,brief})
+  await manager('validate',{id})
   const {id:preview}=await manager('rehearse',{id})
   assert.notEqual(id,preview)
   assert.ok((await manager('room',{id:preview})).preview)
@@ -188,4 +193,103 @@ test('duplicate model cases become unique reviewed boundary inputs, keeping a ch
   assert.equal(new Set(x.updated.map(t=>JSON.stringify(t.input))).size,x.updated.length)
   const old=await runTests(x.reference,x.updated.slice(x.base.length))
   assert.ok(old.passed<old.total)
+})
+
+test('review requires independent validation after code approval and blocks stale or rejected projects',async()=>{
+  const {id}=await manager('propose',{context})
+  const review=await manager('approve',{id,brief})
+  assert.equal(review.state,'review')
+  assert.equal(review.validated,undefined)
+  assert.equal(review.pendingSource,undefined)
+  assert.equal(Object.keys(review.exercise.starter).length,7)
+  await assert.rejects(manager('release',{id}),/Validate/)
+  await assert.rejects(manager('rehearse',{id}),/Validate/)
+  await assert.rejects(service({action:'validate',id},owner,async()=>({valid:false,reason:'Incorrect boundary'})),/Incorrect boundary/)
+  assert.equal((await manager('detail',{id})).state,'review')
+  const rec=await read(id)
+  rec.data.exercise.starter['api.js']='bad'
+  await persist(rec.data,rec.tag)
+  await assert.rejects(manager('validate',{id}),/Code changed/)
+  await manager('regenerate',{id})
+  const d=await manager('validate',{id})
+  assert.ok(d.validated)
+  for(const file of Object.keys(d.exercise.starter)){
+    const files={...d.exercise.reference,[file]:'throw Error("reached")'}
+    const out=await runTests(files,d.exercise.base)
+    assert.ok(out.rows.some(t=>t.error?.includes('reached')),file+' must be exercised')
+  }
+})
+test('duplicate runs do not change scope, custom trials and focus activity are recorded separately',async()=>{
+  const {id,candidate}=await open()
+  await candidate('run')
+  assert.equal((await candidate('run')).changed,undefined)
+  const result=await candidate('trial',{input:{total:100,express:true}})
+  assert.equal(result.trial.actual,65)
+  assert.equal(result.runCount,2)
+  await candidate('sync',{events:[{type:'screen_muted'},{type:'capture_mismatch'},{type:'focus_lost'}]})
+  await assert.rejects(candidate('run'),/sharing/)
+  await candidate('sync',{events:[{type:'screen_unmuted'},{type:'capture_verified'}]})
+  const r=await candidate('respond',{text:'These fees affect customer totals.',to:'manager'})
+  assert.equal(r.chat.at(-1).by,'manager')
+  const d=await manager('detail',{id})
+  assert.equal(d.sharing,true)
+  assert.equal(d.capture,'capture_verified')
+  assert.ok(d.events.some(e=>e.type==='focus_lost'))
+})
+test('architect uses changed identifiers and exact line, and discards model-supplied hints',async()=>{
+  const {candidate,start}=await open()
+  const files={...start.files,'base.js':'module.exports = function shippingCost(total) {\n  return total >= 500 ? 0 : 50\n}'}
+  const next=await candidate('run',{files},async(role,task,data)=>{
+    assert.equal(role,'senior software architect')
+    assert.ok(data.edits[0].symbols.includes('shippingCost'))
+    return {question:'Why did you change shippingCost here?',edit:0,symbol:'shippingCost'}
+  })
+  assert.match(next.chat.at(-1).text,/base.js.*lines 1.*Why did you change shippingCost here/)
+  const second=await candidate('respond',{text:'The order is above the minimum.'},async()=>({question:'Why not change the fee to 40?',symbol:'answer',edit:345}))
+  assert.doesNotMatch(second.chat.at(-1).text,/40|answer|fee/)
+  assert.match(second.chat.at(-1).text,/shippingCost/)
+})
+test('batch labels are idempotent, require unique briefs and reject duplicate projects',async()=>{
+  const {id}=await open()
+  await assert.rejects(manager('variation',{id,assigned:'A'}),/Repeated brief/)
+  const request={action:'variation',id,assigned:'Candidate A'}
+  const variation=await service(request,owner,async()=>({...brief,title:'Warehouse delivery costs'}))
+  assert.equal(variation.state,'draft')
+  assert.equal((await service(request,owner,language)).id,variation.id)
+  await assert.rejects(manager('approve',{id:variation.id,brief:variation.brief}),/Duplicate/)
+})
+test('reviewer gets isolated access, a finite quota and revocable invitations',async()=>{
+  const {reviewer}=await import('../server/reviewer.js')
+  const original=await manager('propose',{context})
+  await assert.rejects(service({action:'grant'},device),/Owner/)
+  const {token}=await manager('grant')
+  const guest=await reviewer(token)
+  const auth={manager:true,credential:token,guest}
+  const request=(action,p={})=>service({action,...p},auth,language)
+  assert.deepEqual(await request('list'),[])
+  await assert.rejects(request('detail',{id:original.id}),/not found/)
+  for(const k of ['connect','disconnect','grant','email','variation'])await assert.rejects(request(k),/owner/i)
+  const {id}=await request('propose',{context})
+  await request('approve',{id,brief})
+  await request('validate',{id})
+  const {invite}=await request('release',{id})
+  await assert.rejects(manager('detail',{id}),/not found/)
+  assert.equal((await service({action:'room',id,invite},device)).state,'ready')
+  assert.ok((await manager('reviewer')).remaining<45)
+  await manager('revoke')
+  assert.equal(await reviewer(token),null)
+  await assert.rejects(service({action:'room',id,invite},device),/revoked/)
+})
+test('delivery uses server origin, single recipient and stable idempotency key without sending mail',async()=>{
+  const {sendInvite}=await import('../server/delivery.js')
+  const env=process.env
+  env.RESEND_API_KEY='test';env.INVITE_FROM='test@example.org';env.APP_ORIGIN='https://example.org'
+  const view={id:'id',invite:'token',state:'ready',context,brief}
+  const posts=[]
+  const post=async(url,opt)=>{posts.push(opt);return {ok:true,json:async()=>({id:'success'})}}
+  await assert.rejects(sendInvite(view,'a@example.org,b@example.org',post),/one valid/)
+  for(let i=0;i<2;i++)await sendInvite(view,'a@example.org',post)
+  assert.ok(posts[0].body.includes('https://example.org/#invite/id/token'))
+  assert.equal(posts[0].headers['Idempotency-Key'],posts[1].headers['Idempotency-Key'])
+  delete env.RESEND_API_KEY;delete env.INVITE_FROM;delete env.APP_ORIGIN
 })

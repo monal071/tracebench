@@ -16,7 +16,7 @@ export function RunDetails({run,terminal=false}){
 }
 function Transcript({messages}){
   return messages.length?messages.map((m,i)=><div key={i} className="transcript">
-    <div className="row"><b>{people[m.by]}</b>{m.flag&&<span className="flag">Blocked · {m.flag}</span>}<small>{fmt(m.at,true)}</small></div>
+    <div className="row"><b>{people[m.by]}{m.to&&" → "+people[m.to]}</b>{m.flag&&<span className="flag">Blocked · {m.flag}</span>}<small>{fmt(m.at,true)}</small></div>
     <p>{m.text}</p>
   </div>):<p>No messages were recorded.</p>
 }
@@ -42,7 +42,7 @@ export function Report({d,busy,act}){
         <div key={title}><small>{title}</small><h2>{v}</h2></div>)}
     </div>
     <section className="card report">
-      <div className="tabs">{['Evaluation','Interview','Assistant','Activity','Code diff','Test runs','Brief'].map((v,i)=>
+      <div className="tabs">{['Evaluation','Interview','Assistant','Activity','Code diff','Test runs','Brief','Scope change'].map((v,i)=>
         <button key={i} className={tab===i?'selected':''} onClick={()=>view(i)}>{v}</button>)}</div>
       <div className="block">
         {tab===0&&(report?<div className="analysis">
@@ -54,9 +54,15 @@ export function Report({d,busy,act}){
           <div className="notice"><ShieldCheck size={18}/>Review the source evidence before drawing conclusions. Activity flags do not establish misconduct.</div>
         </div>:<div><h2>Submission saved</h2><p>{d.reportError||'Evaluation is being prepared. You can already inspect the evidence.'}</p>
           <button className="secondary" disabled={!!busy} onClick={()=>act(d.reportError?'report':'detail')}>{busy?<Spinner/>:<RefreshCw/>}{d.reportError?'Retry analysis':'Refresh'}</button></div>)}
+        {tab===7&&<><h2>Adaptation to the requirement change</h2>
+          {d.changed?<><div className="scope"><h3>{fmt(d.changed,true)} · {d.changeTrigger||'Requirement announced'}</h3><p>{d.exercise.change}</p></div>
+          <div className="row paths">{d.runs.map((r,i)=><div className="tile-run" key={i}><b>{r.passed} / {r.total}</b><small>{r.kind==='final'?'Final':r.phase==='original'?'Original':'Revised'} · {fmt(r.at,true)}</small></div>)}</div>
+          {d.adaptationDiff!==undefined?<><h3>Edits after announcement</h3><pre className="patch">{d.adaptationDiff||'No further edits.'}</pre><h3>Edits before announcement</h3><pre className="patch">{d.beforeDiff||'No prior edits.'}</pre></>:<p>This earlier session has only a final diff.</p>}</>:<p>This interview ended before the requirement change.</p>}
+        </>}
         {tab===1&&<Transcript messages={d.chat}/>}
         {tab===2&&<Transcript messages={d.assistant}/>}
         {tab===3&&<>
+          {d.trials?.length>0&&<details><summary>Custom inputs and outputs ({d.trials.length})</summary><pre className="patch">{JSON.stringify(d.trials,null,2)}</pre></details>}
           <h2>Session timeline</h2><p>Events come from the browser. No recording or screen images are retained.</p>
           {[...d.events,...d.editLog.map(e=>({...e,type:'code_saved',info:e.files.join(', ')})),...d.runs.map(r=>({type:r.kind+'_test_run',at:r.at,info:r.passed+'/'+r.total+' passed'})),
             ...(d.changed?[{type:'scope_change',at:d.changed,info:d.exercise.change}]:[]),{at:d.finished,type:d.reason}].sort((a,b)=>a.at-b.at)

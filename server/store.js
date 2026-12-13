@@ -108,7 +108,7 @@ export async function assessments(){
   const records=[]
   for(let i=0;i<names.length;i+=8){
     const group=await Promise.all(names.slice(i,i+8).map(name=>read(name.slice(0,32))))
-    records.push(...group.filter(Boolean))
+    records.push(...group.filter(r=>r&&r.data.kind!=='grant'))
   }
   return records.sort((a,b)=>b.data.created-a.data.created)
 }

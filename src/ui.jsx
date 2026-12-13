@@ -47,7 +47,7 @@ export function Modal({title,close,children,large}){
     </div>
   </dialog>
 }
-const labels={draft:'Draft',validated:'Validated',ready:'Invited',live:'In progress',finished:'Completed',archived:'Archived'}
+const labels={draft:'Draft',review:'Code review',validated:'Validated',ready:'Invited',live:'In progress',finished:'Completed',archived:'Archived'}
 export function Badge({state}){return <span className={'badge '+state}><i/>{labels[state]||state}</span>}
 export function Brief({brief,change}){
   return <div className="brief">
@@ -62,7 +62,7 @@ export function Guide({close}){
   return <Modal title="How interviews work" close={close}>
     <div className="guide">
       {[[BookOpen,'Start with a role','Enter the job description, skills and a business scenario. Review and edit the AI brief before approval.'],
-        [Code2,'Review the exercise','Inspect the three JavaScript modules, intentional defects, tests and later requirement. A new link is for one candidate.'],
+        [Code2,'Review the exercise','Check the project, both defects, tests and change, then approve it for validation. A new link is for one candidate.'],
         [ShieldCheck,'Run a monitored session','A desktop browser and screen share are required. Only event metadata is kept from screen sharing. The session timer continues if a candidate leaves.'],
         [MessageSquareText,'Review the evidence','The report contains the interview, coaching prompts, code diff and executions. Check the evidence yourself before making decisions.']
       ].map(([Icon,title,info])=><div key={title} className="row start"><span className="tile"><Icon size={18}/></span><div><h3>{title}</h3><p>{info}</p></div></div>)}

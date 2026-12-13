@@ -1,3 +1,4 @@
+import {reviewer} from '../server/reviewer.js'
 import {service} from '../server/service.js'
 import {hash,unique,equal,Problem,assert} from '../server/common.js'
 import {managerDigest} from '../server/access.js'
@@ -25,12 +26,13 @@ export default async function handler(req,res){
     const digest=process.env.MANAGER_KEY?hash(process.env.MANAGER_KEY):managerDigest
     let credential=''
     try{credential=decodeURIComponent(c.tb_manager||'')}catch{}
-    const manager=equal(digest,hash(credential))
-    if(b.action==='identity')return answer(200,{manager})
+    const guest=await reviewer(credential)
+    const manager=equal(digest,hash(credential))||!!guest
+    if(b.action==='identity')return answer(200,{manager,guest:!!guest})
     if(b.action==='login'){
-      assert(typeof b.key==='string'&&b.key.length>=16&&b.key.length<=128&&equal(digest,hash(b.key)),'Invalid manager key.',401)
+      assert(typeof b.key==='string'&&b.key.length>=16&&b.key.length<=128&&(equal(digest,hash(b.key))||await reviewer(b.key)),'Invalid or expired workspace key.',401)
       res.setHeader('Set-Cookie',cookie('tb_manager',encodeURIComponent(b.key),604800))
-      return answer(200,{manager:true})
+      return answer(200,{manager:true,guest:!equal(digest,hash(b.key))})
     }
     if(b.action==='logout'){
       res.setHeader('Set-Cookie',cookie('tb_manager','',0))
@@ -39,7 +41,7 @@ export default async function handler(req,res){
     const device=c.tb_device||unique(24)
     if(!c.tb_device&&(b.action==='start'||b.action==='room'))
       res.setHeader('Set-Cookie',cookie('tb_device',device,86400))
-    const data=await service(b,{manager,device,credential:manager?credential:undefined})
+    const data=await service(b,{manager,guest,device,credential:manager?credential:undefined})
     return answer(200,data)
   }catch(e){
     if(e instanceof Problem)return answer(e.status,{error:e.message})

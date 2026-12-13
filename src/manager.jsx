@@ -1,3 +1,4 @@
+import {Batch,Observe,Dispatch} from './operations'
 import React,{useEffect,useState} from 'react'
 import {Archive,ArchiveRestore,ArrowRight,ArrowUpRight,BarChart3,BookOpen,Braces,Check,ChevronRight,CircleCheck,Clock3,Code2,Copy,FileCode2,FileText,FolderOpen,Link2,ListChecks,MessageSquareText,MonitorCheck,Plus,RefreshCw,Search,Send,ShieldCheck,Sparkles,SquareTerminal,Timer,Users,WandSparkles} from 'lucide-react'
 import {api,go,Logo,ErrorBox,Spinner,Loading,Modal,Back,CopyButton,Brief,Badge,fmt,Illustration} from './ui'
@@ -20,7 +21,7 @@ export function Dashboard({reports}){
     return()=>clearInterval(timer)
   },[list])
   const items=list?.filter(d=>(reports?d.state==='finished':filter==='all'?d.state!=='archived':d.state===filter)&&
-    [d.candidate,d.title,d.primary].join(' ').toLowerCase().includes(query.toLowerCase()))
+    [d.candidate,d.assigned,d.title,d.primary].join(' ').toLowerCase().includes(query.toLowerCase()))
   const total=list?.filter(d=>reports?d.state==='finished':d.state!=='archived').length
   return <>
     <div className="page-heading between">
@@ -39,7 +40,7 @@ export function Dashboard({reports}){
           <label className="search"><Search size={17}/><input aria-label="Search" type="search" placeholder="Search by title, skill or candidate" value={query} onChange={e=>search(e.target.value)}/></label>
           <div className="row">
             {!reports&&<select aria-label="Filter by status" value={filter} onChange={e=>select(e.target.value)}>
-              {Object.entries({all:'All statuses',draft:'Draft',validated:'Validated',ready:'Invited',live:'In progress',finished:'Completed',archived:'Archived'}).map(([k,v])=><option key={k} value={k}>{v}</option>)}
+              {Object.entries({all:'All statuses',draft:'Draft',review:'Code review',validated:'Validated',ready:'Invited',live:'In progress',finished:'Completed',archived:'Archived'}).map(([k,v])=><option key={k} value={k}>{v}</option>)}
             </select>}
             <button className="secondary square" onClick={refresh} aria-label="Refresh" disabled={busy}><RefreshCw className={busy?'spin':''}/></button>
           </div>
@@ -50,7 +51,7 @@ export function Dashboard({reports}){
           <div className="scroll-x"><table><thead><tr><th>Assessment</th><th>Candidate</th><th>{reports?'Tests passed':'Status'}</th><th>{reports?'Submitted':'Created'}</th><th/></tr></thead>
             <tbody>{items.map(d=><tr key={d.id} onClick={()=>go('assessment/'+d.id)}>
               <td><a href={'#assessment/'+d.id} className="row"><span className="tile"><FileCode2 size={18}/></span><span className="title-cell"><b>{d.title}</b><small>JavaScript · {d.minutes} min</small></span></a></td>
-              <td>{d.candidate||<span className="muted">Unassigned</span>}</td>
+              <td>{d.candidate||d.assigned||<span className="muted">Unassigned</span>}</td>
               <td>{reports?<b>{d.passed} / {d.total}</b>:<Badge state={d.state}/>}</td>
               <td className="muted">{fmt(reports?d.finished:d.created)}</td><td><ChevronRight size={17}/></td>
             </tr>)}</tbody>
@@ -59,9 +60,9 @@ export function Dashboard({reports}){
   </>
 }
 function Steps({at}){
-  return <div className="steps">{['Role details','Problem brief','Code review','Candidate link'].map((v,i)=>
+  return <div className="steps">{['Role details','Problem brief','Code review','Validation','Candidate link'].map((v,i)=>
     <div className={i===at?'active':i<at?'complete':''} key={v}>
-      <span>{i<at?<Check size={14}/>:i+1}</span><b>{v}</b>{i<3&&<i/>}
+      <span>{i<at?<Check size={14}/>:i+1}</span><b>{v}</b>{i<4&&<i/>}
     </div>)}</div>
 }
 function SessionSettings({value,change}){
@@ -129,18 +130,18 @@ function EditorBrief({d,act,busy,error}){
       </section>
       <aside className="card side"><h2>Review checklist</h2><div className="row feature"><Clock3/>{d.context.minutes} min · JavaScript</div>
         <hr/><p>Check the business rules, inputs and expected behavior. The candidate should have enough information to diagnose the problem.</p>
-        <p>Approval creates a multi-file project, isolates two defects, and checks both versions of the test suite.</p>
-        {busy&&<div role="status" className="notice"><Spinner/>Generating and validating code. This can take a minute.</div>}</aside>
+        <p>Inspect the generated starter files, defects and test cases before approving the project for independent validation.</p>
+        {busy&&<div role="status" className="notice"><Spinner/>Generating the project and checking that it runs. This can take a minute.</div>}</aside>
     </form></>
 }
 function Review({d,busy,act,error}){
-  const e=d.exercise
+  const e=d.exercise,approved=d.state==='validated'
   const [file,select]=useState('index.js'),[phase,switchPhase]=useState(false)
   return <>
-    <Steps at={2}/>
+    <Steps at={approved?3:2}/>
     <div className="cols review">
       <section className="card">
-        <div className="block"><div className="between"><h2>Starter code</h2><span className="muted">3 files · JavaScript</span></div></div>
+        <div className="block"><div className="between"><h2>Starter code</h2><span className="muted">{Object.keys(e.starter).length} files · JavaScript</span></div></div>
         <div className="tabs files">{Object.keys(e.starter).map(f=><button key={f} className={file===f?'selected':''} onClick={()=>select(f)}><FileCode2/>{f}</button>)}</div>
         <pre className="code-view">{e.starter[file]}</pre>
         <div className="block">
@@ -155,38 +156,48 @@ function Review({d,busy,act,error}){
         </div>
       </section>
       <aside className="card side">
+        {!approved?<><h2>Review generated project</h2>
+          <p>Inspect the files, both defects and the revised requirement. Approval runs the test suites again and requests an independent AI review.</p>
+          <ErrorBox message={error||d.validationError}/>
+          <button className="primary full" disabled={!!busy} onClick={()=>act('validate')}>{busy==='validate'?<><Spinner/>Validating…</>:<><ShieldCheck/>Approve & validate</>}</button>
+          <button className="plain full" disabled={!!busy} onClick={()=>act('regenerate')}>{busy==='regenerate'?<><Spinner/>Generating…</>:'Regenerate project'}</button>
+          <button className="plain full" onClick={()=>go('new/'+d.id)}>Revise role</button>
+        </>:<>
         <div className="row success"><CircleCheck size={19}/><h2>100% Validated</h2></div>
         <p>All configured checks passed.</p>
-        {['Three modules execute','Both bugs independently reproduced',e.base.length+' original reference tests passed',e.updated.length+' revised reference tests passed','Independent AI review complete'].map(t=>
+        {[Object.keys(e.starter).length+' modules execute','Both bugs independently reproduced',e.base.length+' original reference tests passed',e.updated.length+' revised reference tests passed','Independent AI review complete'].map(t=>
           <div className="row feature" key={t}><Check className="success" size={16}/>{t}</div>)}
         <p className="tiny">{e.audit}</p>
         <hr/>
         <p className="tiny">Validation covers these cases. Additional defects may still exist.</p>
         <ErrorBox message={error}/>
-        <button className="primary full" disabled={busy} onClick={()=>act('release')}>{busy?<Spinner/>:<Link2/>}Approve & create link</button>
+        <button className="primary full" disabled={busy} onClick={()=>act('release')}>{busy?<Spinner/>:<Link2/>}Create candidate link</button>
         <button className="secondary full" style={{marginTop:12}} disabled={!!busy} onClick={()=>act('rehearse')}><SquareTerminal/>Rehearse interview</button>
         <p className="tiny">Try this exercise in a private manager session. It has its own report and does not use a candidate invitation.</p>
-        <button className="plain full" onClick={()=>go('new/'+d.id)}>Create another variation</button>
+        <button className="plain full" onClick={()=>go('new/'+d.id)}>Create another variation</button></>}
       </aside>
     </div>
   </>
 }
-function Invitation({d}){
+function Invitation({d,act,busy}){
   if(!d.invite)return <ErrorBox message="The workspace key changed. Create a new variation for this candidate."/>
   const link=location.origin+'/#invite/'+d.id+'/'+d.invite
   return <>
-    {d.state==='ready'&&<Steps at={3}/>}
+    {d.state==='ready'&&<Steps at={4}/>}
     <section className="card share">
       <span className="tile big good">{d.state==='live'?<Timer/>:<CircleCheck/>}</span>
       <h2>{d.state==='live'?d.candidate+' is working':'Candidate link ready'}</h2>
       <p>{d.state==='live'?'Started '+fmt(d.started)+' · Ends '+fmt(d.deadline):'Send this private link to one candidate. The timer starts when they begin sharing.'}</p>
-      <div className="row linkbox"><input readOnly value={link} onFocus={e=>e.target.select()} aria-label="Assessment link"/><CopyButton value={link}/></div>
+      {d.state==='ready'&&<Dispatch {...{d,act,busy,link}}/>}
       <div className="center row"><Clock3 size={15}/>{d.context.minutes} min <span>·</span><Code2 size={15}/>JavaScript <span>·</span><ShieldCheck size={15}/>Proctored</div>
     </section>
+    {d.state==='ready'&&<div className="card block between row"><div><h2>Private rehearsal</h2><p>Test the interview without starting the candidate’s timer or sharing your screen.</p></div>
+      <button className="secondary" disabled={!!busy} onClick={()=>act('rehearse')}><SquareTerminal/>Rehearse interview</button></div>}
+    {d.state==='live'&&<Observe d={d}/>}
     <details className="card block"><summary>View assessment brief</summary><Brief brief={d.brief} change={d.exercise.change}/></details>
   </>
 }
-export function Detail({id}){
+export function Detail({id,guest}){
   const [d,set]=useState(null),[busy,wait]=useState(''),[error,fail]=useState(''),[archive,confirm]=useState(false)
   async function act(action,params={}){
     if(action!=='detail')wait(action)
@@ -218,10 +229,12 @@ export function Detail({id}){
       </div>
     </div>
     <div className="page-heading row"><h1>{d.state==='draft'?'Review brief':d.brief.title}</h1><Badge state={d.state}/></div>
-    {d.state!=='draft'&&<ErrorBox message={error}/>}
+    {d.assigned&&<div className="notice">Assigned to {d.assigned}</div>}
+    {!['draft','review'].includes(d.state)&&<ErrorBox message={error}/>}
     {d.state==='draft'&&<EditorBrief {...{d,act,busy,error}}/>}
-    {d.state==='validated'&&<Review {...{d,busy,act,error}}/>}
-    {['ready','live'].includes(d.state)&&!d.preview&&<Invitation d={d}/>}
+    {['review','validated'].includes(d.state)&&<Review key={d.state+d.exercise.bugs.map(b=>b.file).join()} {...{d,busy,act,error}}/>}
+    {['ready','live'].includes(d.state)&&!d.preview&&<Invitation {...{d,act,busy}}/>}
+    {!guest&&!d.origin&&!d.preview&&['validated','ready'].includes(d.state)&&<Batch d={d}/>}
     {d.preview&&d.state==='live'&&<div className="card block"><h2>Private rehearsal</h2><button className="primary" onClick={()=>go('rehearsal/'+d.id)}>Resume rehearsal</button></div>}
     {d.state==='finished'&&<Report {...{d,busy,act}}/>}
     {d.state==='archived'&&<div className="card block"><p>This assessment is archived. Restore it to access its details.</p></div>}

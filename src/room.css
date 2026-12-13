@@ -32,3 +32,17 @@
 @media(max-width:1140px){.panels{grid-template-columns:minmax(0,1.35fr) minmax(245px,1fr) minmax(255px,1fr)}.room-header{gap:10px}.screen-label{font-size:0}.messages{padding:14px 12px}.msg p{margin-left:0}.explorer{width:105px}.room-header .logo{font-size:0;gap:0}}
 @media(max-width:940px){.panels{display:flex;flex:1}.panels>.pane{display:none;flex:1}.tab-0 .editor-pane,.tab-1 .interview,.tab-2 .output,.tab-3 .coach{display:flex}.room-tabs{display:flex;gap:24px;background:white;justify-content:center;border-bottom:1px solid var(--line)}.room-tabs button{height:38px}.room-name{display:none}.explorer{width:130px}.messages{padding:18px}.msg p{margin-left:34px}.room-header{min-height:0;padding:8px 12px}.scope-alert{flex-wrap:wrap}.scope-alert span{min-width:120px}}
 @media(max-width:540px){.room-header .logo,.screen-label{display:none}.room-header{justify-content:space-between;gap:5px}.room-header .primary,.room-header button.run{padding:0 9px}.room-header .plain{font-size:12px}.clock{font-size:13px}.explorer{width:92px}.explorer button{padding-left:6px}.panels{padding:5px}.room-tabs{gap:16px}.scope-alert b{display:none}}
+
+.frame-marker{display:block;flex:none;width:32px;height:10px;background:repeating-linear-gradient(to right,#4829ed 0 8px,#07c778 8px 16px);border-radius:3px}
+.recipient{display:flex;align-items:center;gap:4px;padding:0 12px 9px;font-size:12px;color:#57607a}
+.recipient span{margin-right:4px}.recipient button{border-radius:5px;padding:4px 8px;font-size:12px}
+.recipient button[aria-pressed=true]{background:var(--light);color:var(--accent)}
+.explorer{overflow-y:auto}.open-invite{color:var(--accent);font-size:13px;font-weight:550}
+.try-input{display:grid;gap:16px;margin:20px 0}.badge.review{background:#fff3d8;color:#825614}
+.review .tabs.files{flex-wrap:wrap;gap:0 14px;padding:6px 20px}
+.review .tabs.files button{height:34px;font-size:12px}
+.paths{flex-wrap:wrap;margin:16px 0}.tile-run{display:grid;gap:4px;padding:12px;border-radius:8px;background:var(--light)}
+.batch,.observe{margin:20px 0}.batch p,.observe h3,.observe details{margin-top:14px}
+.batch summary svg{vertical-align:middle;margin:0 5px}.batch textarea{margin:8px 0 15px}
+.observe .code-view{max-height:280px}
+@media(max-width:650px){.frame-marker{width:24px;background:repeating-linear-gradient(to right,#4829ed 0 6px,#07c778 6px 12px)}}
