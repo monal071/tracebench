@@ -39,7 +39,7 @@ export default async function handler(req,res){
     const device=c.tb_device||unique(24)
     if(!c.tb_device&&(b.action==='start'||b.action==='room'))
       res.setHeader('Set-Cookie',cookie('tb_device',device,86400))
-    const data=await service(b,{manager,device})
+    const data=await service(b,{manager,device,credential:manager?credential:undefined})
     return answer(200,data)
   }catch(e){
     if(e instanceof Problem)return answer(e.status,{error:e.message})

@@ -1,4 +1,5 @@
 import {z} from 'zod'
+import {issue,managerView,aiKey,sessionKey,modelFor,provider} from './credentials.js'
 import {ask,plan,briefSchema,promptRule,refused,hint,architect,reporter} from './ai.js'
 import {generate} from './generate.js'
 import {runTests,changes} from './runner.js'
@@ -107,10 +108,13 @@ async function expire(rec,llm){
   }
   return rec
 }
-const staff=new Set(['list','detail','propose','approve','release','report','archive','restore'])
-export async function service(b,auth,llm=ask){
+const configActions=new Set(['provider','connect','disconnect'])
+const staff=new Set(['list','detail','propose','approve','release','report','archive','restore',...configActions])
+export async function service(b,auth,override){
   const action=b.action
   if(staff.has(action))assert(auth.manager,'Please sign in with your manager key.',401)
+  if(configActions.has(action))return provider(action,b,auth.credential,override)
+  let llm=override||modelFor(()=>aiKey(auth.credential))
   if(action==='list'){
     const rows=await assessments()
     const out=[]
@@ -128,17 +132,19 @@ export async function service(b,auth,llm=ask){
   let rec=await read(b.id)
   assert(rec,'Assessment not found.',404)
   if(!staff.has(action)){
-    assert(equal(rec.data.invite,b.invite)&&b.invite,'This invitation is invalid or no longer available.',404)
+    assert(typeof b.invite==='string'&&equal(rec.data.inviteHash,hash(b.invite)),'This invitation is invalid or no longer available.',404)
+    const initial=rec.data
+    llm=override||modelFor(()=>sessionKey(initial,b.invite))
     if(rec.data.state==='live')assert(equal(rec.data.device,hash(auth.device||'')),'This session is already active in another browser.',403)
   }
   rec=await expire(rec,llm)
   const {data:d,tag}=rec
   if(staff.has(action)){
-    if(action==='detail')return d
+    if(action==='detail')return managerView(d,auth.credential)
     if(action==='report'){
       assert(d.state==='finished','This session is still open.')
       if(!d.report)await analyze(d,tag,llm)
-      return d
+      return managerView(d,auth.credential)
     }
     if(action==='approve'){
       assert(d.state==='draft','Only drafts can be edited.')
@@ -148,7 +154,7 @@ export async function service(b,auth,llm=ask){
       d.state='validated'
     }else if(action==='release'){
       assert(d.state==='validated'&&d.validated,'Validate the exercise before creating a link.')
-      d.invite=unique(24)
+      issue(d,auth.credential)
       d.state='ready'
     }else if(action==='archive'){
       assert(['draft','finished','ready','validated'].includes(d.state),'A live session cannot be archived.')
@@ -160,7 +166,7 @@ export async function service(b,auth,llm=ask){
       delete d.previous
     }
     await persist(d,tag)
-    return d
+    return managerView(d,auth.credential)
   }
 
   assert(['ready','live','finished'].includes(d.state),'This invitation is unavailable.',410)

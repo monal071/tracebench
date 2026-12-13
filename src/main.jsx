@@ -5,6 +5,8 @@ import '@fontsource-variable/geist'
 import {api,go,Logo,Illustration,ErrorBox,Spinner,Loading,Guide} from './ui'
 import {Dashboard,Setup,Detail} from './manager'
 import {Room} from './room'
+import Settings from './settings'
+import {Settings2} from 'lucide-react'
 import './styles.css'
 import './room.css'
 
@@ -40,6 +42,10 @@ function App(){
   const [route,setRoute]=useState(location.hash.slice(1)), [auth,setAuth]=useState(null), [err,setErr]=useState('')
   const [menu,toggle]=useState(false),[guide,help]=useState(false)
   const [page,id,invite]=route.split('/')
+  const [settings,configure]=useState(false),[provider,connected]=useState(null)
+  useEffect(()=>{
+    if(auth&&page!=='invite')api('provider').then(connected).catch(()=>{})
+  },[auth,page])
   useEffect(()=>{
     function change(){setRoute(location.hash.slice(1));toggle(false);scrollTo(0,0)}
     addEventListener('hashchange',change)
@@ -62,6 +68,7 @@ function App(){
       <nav><a href="#" className={page!=='reports'?'current':''}>Assessments</a>
         <a href="#reports" className={page==='reports'?'current':''}>Reports</a></nav>
       <div className="row user">
+        <button aria-label="AI settings" className="plain ai-settings" onClick={()=>configure(true)}><Settings2/><span>AI settings</span>{provider?.connected&&<i/>}</button>
         <button className="plain" onClick={()=>help(true)}><BookOpen/><span>Guide</span></button>
         <button className="plain profile" aria-label="Account" onClick={()=>toggle(!menu)}><span className="avatar">HM</span><ChevronDown size={14}/></button>
         {menu&&<div className="menu card"><h3>Hiring manager</h3>
@@ -69,9 +76,11 @@ function App(){
       </div>
     </div></header>
     <main className="wrap">
+      {provider&&!provider.connected&&page!=='reports'&&<div className="connect-alert notice"><LockKeyhole/><span>Connect Gemini to generate assessments and run AI interviews.</span><button onClick={()=>configure(true)}>Connect Gemini <ArrowRight/></button></div>}
       {page==='new'?<Setup key={id} source={id}/>:page==='assessment'?<Detail key={id} id={id}/>:<Dashboard key={page} reports={page==='reports'}/>}
     </main>
     {guide&&<Guide close={()=>help(false)}/>}
+    {settings&&<Settings close={()=>configure(false)} onSaved={connected}/>}
   </>
 }
 createRoot(document.getElementById('root')).render(<App/>)

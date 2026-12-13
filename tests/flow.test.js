@@ -36,7 +36,7 @@ async function language(role,task,data){
   if(role==='coding coach')return {message:'How does the observed total differ from your expectation?',safe:true}
   return {message:'Welcome to the checkout team.'}
 }
-const owner={manager:true}
+const owner={manager:true,credential:'a-test-only-credential-from-fixture'}
 const device={device:'test-browser'}
 const manager=(action,params={})=>service({action,...params},owner,language)
 async function open(){
@@ -138,4 +138,31 @@ test('assistant rejects long input, complete source and unsafe model responses',
   assert.equal(promptRule('What is a boundary value?',{}),'')
   const reply=await hint({brief,assistant:[],runs:[]},'Help',async()=>({safe:true,message:'module.exports = () => 123'}))
   assert.equal(reply.blocked,true)
+})
+test('private provider settings reject unauthorized reads and writes and never return the key',async()=>{
+  const {readSettings}=await import('../server/store.js')
+  const {unseal,aiKey,sessionKey}=await import('../server/credentials.js')
+  const secret='test-placeholder-credential-not-real'
+  const model='gemini-3.5-flash'
+  await assert.rejects(service({action:'provider'},device),/sign in/)
+  await assert.rejects(service({action:'connect',secret,model},device),/sign in/)
+  const info=await service({action:'connect',secret,model},owner,async(_,task,data,budget,cfg)=>{
+    assert.equal(cfg.key,secret)
+    assert.equal(cfg.endpoint,'https://generativelanguage.googleapis.com/v1beta/openai')
+    return {status:'ready'}
+  })
+  assert.equal(info.connected,true)
+  const saved=await readSettings()
+  assert.ok(!JSON.stringify([info,saved]).includes(secret))
+  assert.equal(unseal(aiKey(owner.credential),saved.encrypted,model).toString(),secret)
+  assert.throws(()=>unseal(aiKey('a-different-credential'),saved.encrypted,model))
+  const {id}=await open()
+  const managed=await manager('detail',{id})
+  const stored=(await read(id)).data
+  assert.ok(!JSON.stringify(stored).includes(managed.invite))
+  assert.ok(!JSON.stringify(managed).includes(stored.sealedAI))
+  assert.equal(unseal(sessionKey(stored,managed.invite),saved.encrypted,model).toString(),secret)
+  assert.throws(()=>sessionKey(stored,'not-the-invitation'))
+  await manager('disconnect')
+  assert.ok(!(await readSettings()).encrypted)
 })

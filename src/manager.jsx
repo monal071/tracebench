@@ -170,6 +170,7 @@ function Review({d,busy,act,error}){
   </>
 }
 function Invitation({d}){
+  if(!d.invite)return <ErrorBox message="The workspace key changed. Create a new variation for this candidate."/>
   const link=location.origin+'/#invite/'+d.id+'/'+d.invite
   return <>
     {d.state==='ready'&&<Steps at={3}/>}

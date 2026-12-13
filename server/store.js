@@ -9,6 +9,23 @@ function localOnly(){
   assert(!process.env.VERCEL,'Connect a private Vercel Blob store and redeploy.',503)
 }
 const prefix='tracebench/v1/'
+const settingsPath='tracebench/config/gemini.json'
+export async function readSettings(){
+  if(remote()){
+    const result=await get(settingsPath,{access:'private',useCache:false})
+    return result?new Response(result.stream).json():null
+  }
+  localOnly()
+  try{return JSON.parse(await readFile(join(dataPath(),settingsPath),'utf8'))}
+  catch(e){if(e.code==='ENOENT')return null;throw e}
+}
+export async function writeSettings(value){
+  const raw=JSON.stringify(value)
+  if(remote())return put(settingsPath,raw,{access:'private',allowOverwrite:true,addRandomSuffix:false,contentType:'application/json'})
+  localOnly()
+  await mkdir(join(dataPath(),'tracebench/config'),{recursive:true})
+  await writeFile(join(dataPath(),settingsPath),raw,{mode:0o600})
+}
 const file=id=>{
   assert(/^[a-f0-9]{32}$/.test(id),'Invalid assessment ID.')
   return prefix+id+'.json'

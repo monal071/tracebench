@@ -4,7 +4,10 @@ import {z} from 'zod'
 
 const gateway='https://ai-gateway.vercel.sh/v1'
 const direct='https://api.openai.com/v1'
+const google='https://generativelanguage.googleapis.com/v1beta/openai'
+export const gemini=(key,model='gemini-3.5-flash')=>({key,endpoint:google,choices:[model]})
 async function config(){
+  if(process.env.GEMINI_API_KEY)return gemini(process.env.GEMINI_API_KEY,process.env.AI_MODEL)
   const useDirect=!!process.env.OPENAI_API_KEY
   let key=process.env.OPENAI_API_KEY || process.env.AI_GATEWAY_API_KEY
   if(!key&&process.env.VERCEL){
@@ -16,8 +19,8 @@ async function config(){
   return {key,endpoint:useDirect?direct:gateway,choices}
 }
 
-export async function ask(role,task,data,maxTokens=1200){
-  const {key,endpoint,choices}=await config()
+export async function ask(role,task,data,maxTokens=1200,override=null){
+  const {key,endpoint,choices}=override||await config()
   let last
   for(const model of choices){
     const body={
@@ -28,7 +31,8 @@ export async function ask(role,task,data,maxTokens=1200){
         {role:'user',content:JSON.stringify(data)}
       ],
       response_format:{type:'json_object'},
-      ...(model.includes('gpt-5')?{max_completion_tokens:maxTokens,reasoning_effort:'none'}:{max_tokens:maxTokens,temperature:0.24})
+      ...(endpoint===google?{max_tokens:maxTokens+800,reasoning_effort:model.includes('2.5')?'none':'minimal'}:
+        model.includes('gpt-5')?{max_completion_tokens:maxTokens,reasoning_effort:'none'}:{max_tokens:maxTokens,temperature:0.24})
     }
     let res
     try{
@@ -40,6 +44,14 @@ export async function ask(role,task,data,maxTokens=1200){
       const code=String(provider?.error?.code||provider?.error?.type||'').replace(/[^A-Za-z0-9_-]/g,'').slice(0,50)
       last=new Problem('AI request declined ('+res.status+(code?' · '+code:'')+'). Check model access and available credits.',503)
       console.warn('AI provider declined',model,res.status,code)
+      if(endpoint===google){
+        const advice={400:'Google rejected the key or request. Check your Gemini API key and chosen model.',
+          401:'Gemini could not authenticate this key.',403:'This key does not have access to the Gemini API. Check its project and restrictions.',
+          404:'This model is not available to your project. Select a different Gemini model.',
+          429:'Gemini quota reached. Wait and retry or select another model in AI settings.'}
+        throw new Problem(advice[res.status]||'Gemini is temporarily unavailable. Retry in a moment.',503)
+      }
+      if(code==='customer_verification_required')throw new Problem('The AI Gateway needs verification. Connect Gemini in AI settings.',503)
       if([400,402,403,404,429,500,502,503].includes(res.status))continue
       throw last
     }
