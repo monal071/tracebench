@@ -1,4 +1,4 @@
-import {get,put,list,BlobPreconditionFailedError} from '@vercel/blob'
+import {get,put,list,head,BlobPreconditionFailedError} from '@vercel/blob'
 import {mkdir,readFile,readdir,writeFile,rename} from 'node:fs/promises'
 import {join} from 'node:path'
 import {assert,Problem,unique,hash} from './common.js'
@@ -41,9 +41,12 @@ async function locked(id,write){
 export async function read(id){
   const key=file(id)
   if(remote()){
-    const found=await get(key,{access:'private',useCache:false})
+    // JSON may be served with a weak representation ETag when compressed.
+    // Request the uncompressed object and retain the exact bytes' digest.
+    const found=await get(key,{access:'private',useCache:false,headers:{'accept-encoding':'identity'}})
     if(!found)return null
-    return {data:await new Response(found.stream).json(),tag:found.blob.etag}
+    const raw=await new Response(found.stream).text()
+    return {data:JSON.parse(raw),tag:{etag:found.blob.etag.replace(/^W\//,''),digest:hash(raw)}}
   }
   localOnly()
   try{
@@ -57,11 +60,24 @@ export async function persist(data,tag){
   const raw=JSON.stringify(data)
   const conflict=()=>new Problem('Another update arrived first. Refresh and try again.',409)
   if(remote()){
-    try{
+    const write=async etag=>{
+      if(tag&&!etag)throw conflict()
       const saved=await put(key,raw,{access:'private',addRandomSuffix:false,contentType:'application/json',
-        ...(tag?{allowOverwrite:true,ifMatch:tag}:{allowOverwrite:false})})
-      return saved.etag
-    }catch(e){if(e instanceof BlobPreconditionFailedError)throw conflict();throw e}
+        ...(etag?{allowOverwrite:true,ifMatch:etag}:{allowOverwrite:false})})
+      return {etag:saved.etag,digest:hash(raw)}
+    }
+    try{return await write(tag?.etag)}
+    catch(e){
+      if(!(e instanceof BlobPreconditionFailedError)&&e.status!==409)throw e
+      if(!tag)throw conflict()
+      // Reconcile metadata only if the stored document is still byte-for-byte
+      // identical. A competing writer must always win over stale client state.
+      const metadata=await head(key)
+      const current=await read(data.id)
+      if(current?.tag.digest!==tag.digest||!metadata.etag)throw conflict()
+      try{return await write(metadata.etag)}
+      catch(retry){if(retry instanceof BlobPreconditionFailedError)throw conflict();throw retry}
+    }
   }
   localOnly()
   return locked(data.id,async()=>{
