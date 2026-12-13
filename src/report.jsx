@@ -1,4 +1,5 @@
 import React,{useState} from 'react'
+import {evidenceBeforeRun} from './evidence'
 import {Check, CircleAlert, Clock3, Download, FileCode2, MessageSquare, Printer, RefreshCw, ShieldCheck, Sparkles, X} from 'lucide-react'
 import {fmt,Brief,Spinner} from './ui'
 
@@ -19,6 +20,20 @@ function Transcript({messages}){
     <div className="row"><b>{people[m.by]}{m.to&&" → "+people[m.to]}</b>{m.flag&&<span className="flag">Blocked · {m.flag}</span>}<small>{fmt(m.at,true)}</small></div>
     <p>{m.text}</p>
   </div>):<p>No messages were recorded.</p>
+}
+function RunEvidence({d,index}){
+  const run=d.runs[index]
+  const entries=evidenceBeforeRun(d,index)
+  if(!entries.length&&!run.modified)return null
+  return <details className="before-run">
+    <summary>{index?'Since run '+index:'Before the first run'} · {entries.length} messages and custom runs{run.modified?' · '+run.modified.length+' files changed':''}</summary>
+    {entries.map((m,i)=>m.by==='trial'?<div key={i} className="transcript">
+      <b>Custom input</b> <small>{fmt(m.at,true)}</small>
+      <pre className="patch">{JSON.stringify(m.input,null,2)+'\n'+(m.error||'Output  '+JSON.stringify(m.actual))}</pre>
+    </div>:<Transcript key={i} messages={[m]}/>)}
+    {run.patch&&<><h3>Code changes for this run</h3><pre className="patch">{run.patch}</pre></>}
+    {run.modified?.length===0&&<p>No code changes since {index?'the previous run':'the start'}.</p>}
+  </details>
 }
 export function Report({d,busy,act}){
   const [tab,view]=useState(0)
@@ -73,7 +88,9 @@ export function Report({d,busy,act}){
           {d.diff?<pre className="patch">{d.diff.split('\n').map((l,i)=><span key={i} className={l[0]==='+'?'added':l[0]==='-'?'removed':''}>{l+'\n'}</span>)}</pre>:<p>No code changes.</p>}
           <h3>Final files</h3>{Object.entries(d.files).map(([name,code])=><details key={name} className="testline"><summary>{name}</summary><pre>{code}</pre></details>)}</>}
         {tab===5&&d.runs.slice().reverse().map((r,i)=><details className="testline" key={i} open={i===0}>
-          <summary>Run {d.runs.length-i} · {r.kind} · {r.passed}/{r.total} · {fmt(r.at,true)}</summary><RunDetails run={r}/></details>)}
+          <summary>Run {d.runs.length-i} · {r.kind} · {r.passed}/{r.total} · {fmt(r.at,true)}</summary>
+          <RunEvidence d={d} index={d.runs.length-i-1}/>
+          <RunDetails run={r}/></details>)}
         {tab===6&&<Brief brief={d.brief} change={d.changed?d.exercise.change:null}/>}
       </div>
     </section>

@@ -101,11 +101,11 @@ export function Room({id,invite}){
   }
   const refresh=()=>{fail('');api('room',{id,invite}).then(accept).catch(e=>fail(e.message))}
   useEffect(()=>{refresh();return()=>{active.current=false;stop();clearTimeout(timer.current)}},[])
-  function task(action,params={},opts={}){
+  function task(action,params={}){
     async function request(){
       if(finished.current)return true
       const at=revision.current
-      const sendFiles=dirty.current||['finish','run'].includes(action)
+      const sendFiles=active.current&&(dirty.current||['finish','run'].includes(action))
       const events=pending.current.splice(0,24)
       if(action!=='sync')work(action)
       if(sendFiles)save('Saving…')
@@ -148,7 +148,10 @@ export function Room({id,invite}){
         if(!await task('sync')){stop();return}
       }
       if(finished.current){stop();return}
-      if(!active.current)files.current={...cur.current.files}
+      if(!active.current){
+        files.current={...cur.current.files}
+        if(cur.current.changed)showChange(true)
+      }
       active.current=true;enter(true)
       const live=video.readyState==='live'&&!video.muted
       share(live)
@@ -221,7 +224,7 @@ export function Room({id,invite}){
     {session.preview&&<a className="getkey" href={'#assessment/'+id}>View rehearsal report →</a>}</main>
   if(!running)return <Start session={session} connect={connect} waiting={waiting} error={error}/>
   return <div className="room">
-    <header className="room-header">
+    <header className="room-header" inert={!sharing||left<=0}>
       <Logo small/><div className="room-name" title={session.title}>{session.title}</div>
       <button className="plain" onClick={()=>show('brief')}><BookOpen/>Brief</button>
       {!session.preview&&<span className="frame-marker" aria-hidden="true" ref={marker}/>}
@@ -234,7 +237,7 @@ export function Room({id,invite}){
       <button className="icon" aria-label="Dismiss change" onClick={()=>showChange(false)}><X/></button></div>}
     {(error||warn)&&<ErrorBox message={error||warn} clear={()=>{fail('');alertUser('')}}/>}
     <div className="room-tabs">{['Code','Interview','Tests','Assistant'].map((v,i)=><button className={tab===i?'selected':''} key={v} onClick={()=>select(i)}>{v}</button>)}</div>
-    <main className={'panels tab-'+tab}>
+    <main className={'panels tab-'+tab} inert={!sharing||left<=0||busy==='finish'}>
       <Suspense fallback={<Loading>Opening editor…</Loading>}><Editor files={files} onChange={edit} run={run} saveLabel={saved}/></Suspense>
       <Chat items={session.chat} send={(text,to)=>task('respond',{text,to})} busy={busy==='respond'}/>
       <section className="pane output">
@@ -255,7 +258,7 @@ export function Room({id,invite}){
       {!session.changed&&<p className="notice">You haven’t reached the scope change yet. Continue the interview to complete that part.</p>}
       <ErrorBox message={error}/>
       <div className="actions"><button className="plain" disabled={!!busy} onClick={()=>show('')}>Keep working</button>
-        <button className="primary" disabled={!!busy} onClick={()=>{stop();task('finish').then(ok=>{if(!ok){share(false);show('')}})}}>{busy?<><Spinner/>Submitting…</>:'Submit & finish'}</button></div>
+        <button className="primary" disabled={!!busy} onClick={()=>{stop();task('finish').then(ok=>{if(!ok){share(!!session.preview);show('')}})}}>{busy?<><Spinner/>Submitting…</>:'Submit & finish'}</button></div>
     </Modal>}
     {!sharing&&left>0&&modal!=='finish'&&<div className="blocker"><div className="card block">
       <MonitorUp/><h2>Screen sharing paused</h2><p>Sharing stopped or was interrupted. Your timer is still running.</p>

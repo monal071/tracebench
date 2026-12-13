@@ -3,6 +3,7 @@ import React,{useEffect,useState} from 'react'
 import {Archive,ArchiveRestore,ArrowRight,ArrowUpRight,BarChart3,BookOpen,Braces,Check,ChevronRight,CircleCheck,Clock3,Code2,Copy,FileCode2,FileText,FolderOpen,Link2,ListChecks,MessageSquareText,MonitorCheck,Plus,RefreshCw,Search,Send,ShieldCheck,Sparkles,SquareTerminal,Timer,Users,WandSparkles} from 'lucide-react'
 import {api,go,Logo,ErrorBox,Spinner,Loading,Modal,Back,CopyButton,Brief,Badge,fmt,Illustration} from './ui'
 import {Report} from './report'
+import {reviewBrief,signatureHelp} from './briefReview'
 const seed={
   job:'Backend engineer on the commerce team. Maintain JavaScript services for order pricing and write regression tests for boundary conditions.',
   primary:'JavaScript, business logic',secondary:'Unit testing, edge cases',
@@ -112,6 +113,7 @@ export function Setup({source}){
 }
 function EditorBrief({d,act,busy,error}){
   const [brief,set]=useState(d.brief)
+  const {mismatch,missing}=reviewBrief(brief,d.context.notes)
   const fl=k=>({value:brief[k],onChange:e=>set({...brief,[k]:e.target.value}),required:true,maxLength:k==='title'?90:k==='summary'?850:480})
   return <>
     <Steps at={1}/>
@@ -121,15 +123,19 @@ function EditorBrief({d,act,busy,error}){
         <label>Title<input {...fl('title')}/></label>
         <label>Scenario<textarea rows={3} {...fl('summary')}/></label>
         <label>Reported issue<textarea rows={2} {...fl('symptom')}/></label>
-        <label>Function contract<textarea rows={2} {...fl('contract')}/></label>
+        <label>Function contract<textarea rows={2} aria-invalid={mismatch} {...fl('contract')}/></label>
+        {mismatch&&<ErrorBox message={signatureHelp}/>}
         {brief.rules.map((rule,i)=><label key={i}>Requirement {i+1}<textarea rows={2} required maxLength={480} value={rule} onChange={e=>set({...brief,rules:brief.rules.map((text,j)=>i===j?e.target.value:text)})}/></label>)}
         <ErrorBox message={error}/>
         <div className="actions"><button type="button" className="secondary" disabled={busy} onClick={()=>go('new/'+d.id)}>Revise role</button>
-          <button className="primary" disabled={busy}>{busy?<><Spinner/>Building and validating…</>:<>Approve & generate code <ArrowRight/></>}</button>
+          <button className="primary" disabled={!!busy||mismatch}>{busy?<><Spinner/>Generating project…</>:<>Approve & generate code <ArrowRight/></>}</button>
         </div>
       </section>
       <aside className="card side"><h2>Review checklist</h2><div className="row feature"><Clock3/>{d.context.minutes} min · JavaScript</div>
-        <hr/><p>Check the business rules, inputs and expected behavior. The candidate should have enough information to diagnose the problem.</p>
+        <hr/>
+        {missing.length>0&&<div className="notice" role="status">Check the numbers from your notes. These values are missing from the contract and requirements — {missing.join(', ')}. Add any that affect the expected result.</div>}
+        {d.context.notes&&<details open={!!missing.length}><summary>Original business notes</summary><p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{d.context.notes}</p></details>}
+        <p>Check the business rules, inputs and expected behavior. The candidate should have enough information to diagnose the problem.</p>
         <p>Inspect the generated starter files, defects and test cases before approving the project for independent validation.</p>
         {busy&&<div role="status" className="notice"><Spinner/>Generating the project and checking that it runs. This can take a minute.</div>}</aside>
     </form></>

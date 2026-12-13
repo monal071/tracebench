@@ -1,4 +1,5 @@
 import {z} from 'zod'
+import {reviewBrief,signatureHelp} from '../src/briefReview.js'
 import {issue,managerView,aiKey,sessionKey,modelFor,provider} from './credentials.js'
 import {ask,plan,briefSchema,promptRule,refused,hint,architect,reporter} from './ai.js'
 import {grantAction,manageReviewer,checkWorkspace} from './reviewer.js'
@@ -22,10 +23,11 @@ function summary(d){
   return {id,created,state,assigned:d.assigned,preview:!!d.preview,title:brief.title,primary:context.primary,minutes:context.minutes,candidate,finished,deadline,
     report:!!d.report,passed:last?.passed,total:last?.total}
 }
-export function candidateView(d){
+export function candidateView(d,resuming=false){
   const {state,brief,context,started,deadline,changed,finished,reason}=d
   const view={state,title:brief.title,minutes:context.minutes,now:stamp(),finished,reason,preview:!!d.preview}
   if(state!=='live')return view
+  if(resuming&&!d.preview)return {...view,started,deadline}
   return {...view,started,deadline,brief,files:d.files,chat:d.chat,assistant:d.assistant,
     example:d.example||d.exercise.base[0].input,trial:d.trials?.at(-1),change:changed?d.exercise.change:undefined,latest:d.runs.at(-1),runCount:d.runs.length,changed,
     testCount:(changed?d.exercise.updated:d.exercise.base).length}
@@ -73,7 +75,19 @@ async function execute(d,kind='manual'){
   const results=await runTests(d.files,cases)
   const logs=results.rows
   for(const t of logs)t.logs=t.logs.slice(0,4).map(l=>l.slice(0,120))
-  const run={...results,at:stamp(),phase:d.changed?'revised':'original',kind}
+  const run={...results,at:stamp(),phase:d.changed?'revised':'original',kind,
+    counts:{chat:d.chat.length,assistant:d.assistant.length,trials:d.trials?.length||0}}
+  // Keep the previous files server-side. Only retain a bounded diff for each run.
+  const previous=d.lastRunFiles||(d.runs.length===0?d.exercise.starter:null)
+  if(previous){
+    run.modified=Object.keys(previous).filter(k=>previous[k]!==d.files[k])
+    if(run.modified.length){
+      const patch=changes(previous,d.files)
+      run.patch=patch.length>5000?patch.slice(0,5000)+'\n… excerpt ends here':patch
+    }
+  }
+  if(kind==='final')delete d.lastRunFiles
+  else d.lastRunFiles={...d.files}
   d.runs.push(run)
   return run
 }
@@ -197,7 +211,10 @@ export async function service(b,auth,override){
     }
     if(action==='approve'||action==='regenerate'){
       assert(d.state===(action==='approve'?'draft':'review'),'This project is no longer editable.')
-      if(action==='approve')d.brief=parse(briefSchema,b.brief)
+      if(action==='approve'){
+        d.brief=parse(briefSchema,b.brief)
+        assert(!reviewBrief(d.brief,d.context.notes).mismatch,signatureHelp)
+      }
       const built=await generate(d,llm)
       if(d.origin){
         const peers=(await assessments()).map(r=>r.data).filter(x=>x.id!==d.id&&(x.origin===d.origin||x.id===d.origin))
@@ -240,7 +257,7 @@ export async function service(b,auth,override){
   }
 
   assert(['ready','live','finished'].includes(d.state),'This invitation is unavailable.',410)
-  if(action==='room'||d.state==='finished')return candidateView(d)
+  if(action==='room'||d.state==='finished')return candidateView(d,action==='room')
   if(action==='start'){
     assert(d.state==='ready'&&b.consent===true&&auth.device,'Consent and screen sharing are required.')
     assert(['monitor','window','browser'].includes(b.surface),'Choose a screen, window or tab before starting.')
@@ -279,7 +296,7 @@ export async function service(b,auth,override){
     assert(d.trials.length<40,'Custom input limit reached.')
     const {rows}=await runTests(d.files,[{input,name:'Custom input'}])
     const {actual,error,logs}=rows[0]
-    d.trials.push({at:stamp(),input,actual,error,logs})
+    d.trials.push({at:stamp(),afterRun:d.runs.length,phase:d.changed?'revised':'original',input,actual,error,logs})
     event(d,'custom_input',error?'Execution error':'Completed')
   }else if(action==='respond'){
     assert(d.chat.length<88,'Interview message limit reached.')

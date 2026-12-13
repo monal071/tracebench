@@ -33,7 +33,7 @@ export function issue(d,credential,inferenceKey=aiKey(credential)){
   d.sealedAI=seal(derive(token,'session-inference'),inferenceKey,d.id)
 }
 export function managerView(d,credential){
-  const {sealedInvite,sealedAI,device,inviteHash,pendingSource,probeFiles,lastEdits,scopeFiles,workspace,...out}=d
+  const {sealedInvite,sealedAI,device,inviteHash,pendingSource,lastRunFiles,probeFiles,lastEdits,scopeFiles,workspace,...out}=d
   if(sealedInvite&&['ready','live'].includes(d.state)){
     try{out.invite=unseal(derive(credential,'manager-invite'),sealedInvite,d.id).toString()}
     catch{out.keyChanged=true}

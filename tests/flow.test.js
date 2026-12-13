@@ -293,3 +293,67 @@ test('delivery uses server origin, single recipient and stable idempotency key w
   assert.equal(posts[0].headers['Idempotency-Key'],posts[1].headers['Idempotency-Key'])
   delete env.RESEND_API_KEY;delete env.INVITE_FROM;delete env.APP_ORIGIN
 })
+
+test('brief repair preserves business amounts and refuses a positional signature on approval',async()=>{
+  const {reviewBrief}=await import('../src/briefReview.js')
+  const notes='At ₹500 standard shipping is free. Below that it costs ₹50. Express adds ₹30.'
+  const bad={...brief,contract:'solve(total, express) returns a number.',rules:['Free from 500.','Express adds 30.']}
+  const good={...brief,contract:'solve(input) accepts total and express fields. Return whole rupees.'}
+  assert.deepEqual(reviewBrief(bad,notes),{mismatch:true,missing:['50']})
+  assert.deepEqual(reviewBrief({...good,rules:['Above 1000.00','No surcharge']},'Above ₹1,000'),{mismatch:false,missing:[]})
+  let count=0
+  const d=await service({action:'propose',context:{...context,notes}},owner,async(_,task,data)=>{
+    count++
+    if(!data.previous)return bad
+    assert.deepEqual(data.correction.checkQuantities,['50'])
+    return good
+  })
+  assert.equal(count,2)
+  assert.deepEqual(d.brief,good)
+  await assert.rejects(manager('approve',{id:d.id,brief:bad}),/solve\(input\)/)
+  assert.equal((await manager('detail',{id:d.id})).state,'draft')
+})
+test('candidate reconnect keeps code behind onboarding and preserves the timed change',async()=>{
+  const {candidate,id}=await open()
+  await candidate('sync',{events:[{type:'sharing_stopped'}]})
+  const room=await candidate('room')
+  assert.equal(room.state,'live')
+  assert.equal(room.files,undefined)
+  assert.equal(room.chat,undefined)
+  const rec=await read(id)
+  rec.data.started=Date.now()-200000
+  rec.data.deadline=Date.now()+100000
+  await persist(rec.data,rec.tag)
+  const resumed=await candidate('sync',{events:[{type:'sharing_resumed'}]})
+  assert.equal(resumed.change,project.change)
+  assert.ok(resumed.files['index.js'])
+  assert.equal((await candidate('sync')).chat.filter(m=>m.scope).length,1)
+})
+test('report ties edits, custom runs and discussion to the corresponding test run',async()=>{
+  const {evidenceBeforeRun}=await import('../src/evidence.js')
+  const {candidate,id,start}=await open()
+  await candidate('run')
+  await candidate('trial',{input:{total:500,express:false}})
+  await candidate('respond',{to:'manager',text:'At the threshold checkout should be free.'})
+  await candidate('run',{files:{...start.files,'base.js':project.modules[0].code}})
+  await candidate('trial',{input:{total:100,express:true}})
+  let evidence
+  await candidate('finish',{},async(role,task,data)=>{
+    evidence=data
+    return language(role,task,data)
+  })
+  const d=await manager('detail',{id})
+  assert.deepEqual(d.runs.map(r=>r.kind),['manual','manual','scope','final'])
+  assert.match(d.runs[1].patch,/base\.js/)
+  assert.deepEqual(d.runs[1].modified,['base.js'])
+  assert.deepEqual(d.runs[2].modified,[])
+  assert.ok(!d.lastRunFiles)
+  const items=d.runs.map((_,i)=>evidenceBeforeRun(d,i))
+  assert.deepEqual(items.map(group=>group.filter(e=>e.by==='trial').length),[0,1,0,1])
+  assert.ok(items[1].some(e=>e.text?.includes('checkout should be free')))
+  assert.equal(items[2].filter(e=>e.scope).length,1)
+  assert.deepEqual(evidence.customRuns.map(t=>[t.phase,t.result]),[['original',50],['revised',65]])
+  assert.equal(evidence.trialCount,2)
+  assert.equal(evidence.finalRun.total,8)
+  assert.ok(!evidence.device&&!evidence.invite)
+})

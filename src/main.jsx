@@ -41,14 +41,18 @@ function SignIn({onLogin,error:setErrorFromParent}){
 }
 function App(){
   const [guest,setGuest]=useState(false),[sharing,share]=useState(false)
-  const signed=r=>{setGuest(!!r.guest);setAuth(r.manager)}
+  const signed=r=>{setGuest(!!r.guest);setAuth(r.manager);setErr('')}
   const [route,setRoute]=useState(location.hash.slice(1)), [auth,setAuth]=useState(null), [err,setErr]=useState('')
   const [menu,toggle]=useState(false),[guide,help]=useState(false)
   const [page,id,invite]=route.split('/')
   const [settings,configure]=useState(false),[provider,connected]=useState(null)
   useEffect(()=>{
-    if(auth&&page!=='invite')api('provider').then(connected).catch(()=>{})
-  },[auth,page])
+    if(auth&&!guest&&page!=='invite'){
+      let active=true
+      api('provider').then(r=>{if(active)connected(r)}).catch(()=>{})
+      return()=>{active=false}
+    }
+  },[auth,guest,page])
   useEffect(()=>{
     function change(){setRoute(location.hash.slice(1));toggle(false);scrollTo(0,0)}
     addEventListener('hashchange',change)
@@ -75,12 +79,12 @@ function App(){
         <button aria-label="AI settings" className="plain ai-settings" onClick={()=>configure(true)}><Settings2/><span>AI settings</span>{provider?.connected&&<i/>}</button></>}
         <button className="plain" aria-label="Guide" onClick={()=>help(true)}><BookOpen/><span>Guide</span></button>
         <button className="plain profile" aria-label="Account" onClick={()=>toggle(!menu)}><span className="avatar">HM</span><ChevronDown size={14}/></button>
-        {menu&&<div className="menu card"><h3>Hiring manager</h3>
-          <button className="plain" onClick={async()=>{await api('logout');setAuth(false);go('');toggle(false)}}><LogOut/>Sign out</button></div>}
+        {menu&&<div className="menu card"><h3>{guest?'Reviewer':'Hiring manager'}</h3>
+          <button className="plain" onClick={async()=>{await api('logout');signed({manager:false});connected(null);share(false);configure(false);go('');toggle(false)}}><LogOut/>Sign out</button></div>}
       </div>
     </div></header>
     <main className="wrap">
-      {provider&&!provider.connected&&page!=='reports'&&<div className="connect-alert notice"><LockKeyhole/><span>Connect Gemini to generate assessments and run AI interviews.</span><button onClick={()=>configure(true)}>Connect Gemini <ArrowRight/></button></div>}
+      {!guest&&provider&&!provider.connected&&page!=='reports'&&<div className="connect-alert notice"><LockKeyhole/><span>Connect Gemini to generate assessments and run AI interviews.</span><button onClick={()=>configure(true)}>Connect Gemini <ArrowRight/></button></div>}
       {page==='new'?<Setup key={id} source={id}/>:page==='assessment'?<Detail key={id} id={id} guest={guest}/>:<Dashboard key={page} reports={page==='reports'}/>}
     </main>
     {guide&&<Guide close={()=>help(false)}/>}

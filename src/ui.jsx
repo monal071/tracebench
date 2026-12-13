@@ -34,7 +34,8 @@ export function CopyButton({value,label='Copy link'}){
     try{await navigator.clipboard.writeText(value); set(true);setTimeout(()=>set(false),1900)}
     catch{setError(true)}
   }
-  return <button onClick={click} className="primary">{copied?<Check/>:<Copy/>}{copied?'Copied':error?'Select to copy':label}</button>
+  return error?<label>Copy the private link manually<input readOnly value={value} onFocus={e=>e.target.select()}/></label>:
+    <button type="button" onClick={click} className="primary">{copied?<Check/>:<Copy/>}{copied?'Copied':label}</button>
 }
 export function Modal({title,close,children,large}){
   const ref=useRef(null)
