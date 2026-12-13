@@ -1,0 +1,77 @@
+import React,{useState,useEffect} from 'react'
+import {createRoot} from 'react-dom/client'
+import {ArrowRight,BookOpen,ChevronDown,Eye,EyeOff,KeyRound,LockKeyhole,LogOut,ShieldCheck} from 'lucide-react'
+import '@fontsource-variable/geist'
+import {api,go,Logo,Illustration,ErrorBox,Spinner,Loading,Guide} from './ui'
+import {Dashboard,Setup,Detail} from './manager'
+import {Room} from './room'
+import './styles.css'
+import './room.css'
+
+function SignIn({onLogin,error:setErrorFromParent}){
+  const [show,toggle]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(setErrorFromParent)
+  async function submit(e){
+    e.preventDefault()
+    setBusy(true)
+    try{await api('login',{key:new FormData(e.target).get('key').trim()});onLogin()}
+    catch(e){setError(e.message)}
+    finally{setBusy(false)}
+  }
+  return <div className="entry-page">
+    <header className="simple-head"><Logo/><span>Hiring workspace</span></header>
+    <main className="entry-center"><section className="signin card">
+      <form onSubmit={submit} className="entry-form">
+        <div className="tile big"><LockKeyhole size={22}/></div>
+        <h1>Manager sign in</h1><p>Access your assessments, live interviews and candidate reports.</p>
+        <label>Workspace key<div className="keyinput"><KeyRound size={16}/>
+          <input name="key" type={show?'text':'password'} placeholder="Enter your manager key" required autoComplete="current-password"/>
+          <button type="button" onClick={()=>toggle(!show)} className="icon" aria-label={show?'Hide key':'Show key'}>{show?<EyeOff/>:<Eye/>}</button>
+        </div></label>
+        <ErrorBox message={error}/>
+        <button className="primary full" disabled={busy}>{busy?<Spinner/>:<>Open workspace <ArrowRight/></>}</button>
+        <details><summary>Where do I find my key?</summary><p>Open your private Tracebench Manager file, or use the manager key configured by your project owner.</p></details>
+      </form>
+      <div className="visual"><Illustration/><div><h2>Debugging interviews</h2><p>Watch how engineers investigate a bug, explain a decision and adapt to changing requirements.</p></div></div>
+    </section></main>
+    <footer>Taking an assessment? Open the invitation link from your hiring manager.</footer>
+  </div>
+}
+function App(){
+  const [route,setRoute]=useState(location.hash.slice(1)), [auth,setAuth]=useState(null), [err,setErr]=useState('')
+  const [menu,toggle]=useState(false),[guide,help]=useState(false)
+  const [page,id,invite]=route.split('/')
+  useEffect(()=>{
+    function change(){setRoute(location.hash.slice(1));toggle(false);scrollTo(0,0)}
+    addEventListener('hashchange',change)
+    return()=>removeEventListener('hashchange',change)
+  },[])
+  useEffect(()=>{
+    if(page==='invite')return
+    if(page==='unlock'){
+      history.replaceState(null,'',location.pathname)
+      api('login',{key:id}).then(()=>setAuth(true)).catch(e=>{setErr(e.message);setAuth(false)}).finally(()=>setRoute(''))
+    }else api('identity').then(r=>setAuth(r.manager)).catch(e=>{setErr(e.message);setAuth(false)})
+  },[page==='invite',page==='unlock'])
+  useEffect(()=>{document.title=({invite:'Interview room',new:'New assessment',reports:'Reports',assessment:'Assessment details'}[page]||'Assessments')+' · Tracebench'},[page])
+  if(page==='invite')return <Room id={id} invite={invite} key={id}/>
+  if(auth===null)return <Loading/>
+  if(!auth)return <SignIn error={err} onLogin={()=>setAuth(true)}/>
+  return <>
+    <header className="top"><div className="top-in">
+      <a href="#" className="brand"><Logo/></a>
+      <nav><a href="#" className={page!=='reports'?'current':''}>Assessments</a>
+        <a href="#reports" className={page==='reports'?'current':''}>Reports</a></nav>
+      <div className="row user">
+        <button className="plain" onClick={()=>help(true)}><BookOpen/><span>Guide</span></button>
+        <button className="plain profile" aria-label="Account" onClick={()=>toggle(!menu)}><span className="avatar">HM</span><ChevronDown size={14}/></button>
+        {menu&&<div className="menu card"><h3>Hiring manager</h3>
+          <button className="plain" onClick={async()=>{await api('logout');setAuth(false);go('');toggle(false)}}><LogOut/>Sign out</button></div>}
+      </div>
+    </div></header>
+    <main className="wrap">
+      {page==='new'?<Setup key={id} source={id}/>:page==='assessment'?<Detail key={id} id={id}/>:<Dashboard key={page} reports={page==='reports'}/>}
+    </main>
+    {guide&&<Guide close={()=>help(false)}/>}
+  </>
+}
+createRoot(document.getElementById('root')).render(<App/>)
