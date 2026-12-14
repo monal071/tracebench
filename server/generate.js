@@ -15,8 +15,9 @@ const directions=[
   'index is the full correct index.js. It imports exactly two local helpers using require("./name.js"), and exports one synchronous function via module.exports = function solve(input) { ... }.',
   'Each helper module exports one function and contains a separate business rule. Provide readable multi-line code with indentation. No packages, side effects, randomness, dates, browser, process or IO.',
   'For each module give the full CORRECT code and ONE exact unique substring of it in correct, with a broken replacement that introduces a realistic independent logic defect. Neither mutation may throw or break syntax.',
-  'The two bugs must be independently detectable. Prefer a threshold off-by-one and a wrong constant or incorrect calculation on a different conditional branch. No giveaway comments.',
-  'Give 6 to 8 distinct base cases, each with a useful behavioral name and flat JSON input. Include an unaffected passing control, an input detecting ONLY bug 1, another detecting ONLY bug 2, exact thresholds, both sides, combinations. The correct code must return a finite integer, short string or boolean.',
+  'Choose THREE valid inputs before writing the mutations: a normal input unaffected by either bug, one failing only with bug 1, one failing only with bug 2. Include all three in cases. Avoid unconditional errors or one bug on every branch. No giveaway comments.',
+  'For tiered charges, a possible design is to include one extra unit by mistake in the eligibility helper, and charge only one unit instead of all excess units in the fee helper. Test below, at, one above and several above the limit with a positive rate. Use this pattern only when it fits the brief.',
+  'Give 6 to 8 distinct base cases, each with a useful behavioral name and flat JSON input. Cover exact thresholds, both sides and combinations. Verify that fixing either bug alone still passes the normal input and fixes its own failing example. The correct code must return a finite integer, short string or boolean.',
   'Create one small but meaningful new business requirement, such as a fee or threshold adjustment. Use the existing input contract. Give a precise candidate-facing change explicitly naming the original rule, the new rule and that other rules are unchanged. Include full updated correct code for one file as revision. The other correct files stay unchanged.',
   'Extra must have 2 new distinct cases testing this change, at least one that gives a DIFFERENT result under the new rule. Use input values that never appeared in cases. Avoid including the expected outcome in names. Do not include expected values. The system computes them.',
   'Shape: {"index":"...","modules":[{"name":"first.js","code":"...","correct":"exact snippet","broken":"...","cause":"explanation"},{"name":"second.js","code":"...","correct":"...","broken":"...","cause":"..."}],"cases":[{"name":"...","input":{}}],"change":"...","revision":{"name":"first.js","code":"..."},"extra":[{"name":"...","input":{}}]}.'
@@ -24,9 +25,15 @@ const directions=[
 
 async function evaluate(files,cases) {
   const {rows}=await runTests(files,cases)
-  const failure=rows.find(t=>t.error)
+  const failure=rows.find(t=>t.error||t.actual===undefined)
   assert(!failure,'Execution error: '+failure?.error)
   return rows.map(t=>t.actual)
+}
+// A speculative input can be outside the contract. Never suppress a failure
+// from the actual test suite or turn a thrown exception into a passing result.
+async function tryInput(files,probe){
+  const {rows:[row]}=await runTests(files,[probe])
+  return row.error?undefined:row.actual
 }
 const inputKey=input=>JSON.stringify(Object.entries(input).sort(([a],[b])=>a.localeCompare(b)))
 function distinct(cases,seen=new Set()){
@@ -59,6 +66,83 @@ function neighbors(cases,seen){
   }
   return examples
 }
+
+// Vary one field at a time. Keep future inputs reserved for the scope change.
+// Try values on both sides of a supplied limit even if all samples are far above it.
+function* probes(cases,extras){
+  const seen=new Set([...cases,...extras].map(t=>inputKey(t.input)))
+  let count=0
+  for(const {input} of cases){
+    const fields=Object.entries(input)
+    const limits=fields.filter(([key,v])=>/limit|threshold|cutoff|boundary|quota/i.test(key)&&Number.isSafeInteger(v))
+    for(const [key,value] of fields){
+      const options=cases.map(t=>t.input[key]).filter(v=>typeof v===typeof value)
+      if(typeof value==='boolean')options.unshift(!value)
+      if(Number.isSafeInteger(value)){
+        options.unshift(value-1,value+1)
+        for(const [other,limit] of limits)if(other!==key)options.push(limit,limit-1,limit+1)
+        options.push(value-2,value+2)
+      }
+      for(const v of new Set(options)){
+        if(v===value)continue
+        if(Number.isSafeInteger(value)&&(!Number.isSafeInteger(v)||v<0))continue
+        const next={...input,[key]:v}
+        const id=inputKey(next)
+        if(seen.has(id))continue
+        seen.add(id)
+        yield {name:'Boundary input '+(++count)+' · '+key.slice(0,60),input:next}
+        if(count===32)return
+      }
+    }
+  }
+}
+
+class CoverageError extends Problem {}
+
+// A control must pass with either bug on its own as well as with both.
+// A witness must fail with both bugs and with exactly one single-bug build.
+function evidence(expected,broken,first,second){
+  if(broken===expected)return first===expected&&second===expected?'control':null
+  if(first!==expected&&second===expected)return 0
+  if(second!==expected&&first===expected)return 1
+  return null
+}
+
+async function completeBase({cases,extras,reference,starter,revised,direct,bugs}){
+  const builds=[reference,starter,...bugs.map(({file})=>({...reference,[file]:starter[file]}))]
+  const [expected,broken,first,second]=await Promise.all(builds.map(files=>evaluate(files,cases)))
+  const found=expected.map((value,i)=>evidence(value,broken[i],first[i],second[i]))
+  const missing=new Set(['control',0,1].filter(kind=>!found.includes(kind)))
+  if(missing.size){
+    for(const probe of probes([...cases],extras)){
+      const results=await Promise.all(builds.map(files=>tryInput(files,probe)))
+      if(results.includes(undefined))continue
+      const [value,both,a,b]=results
+      const kind=evidence(value,both,a,b)
+      if(!missing.has(kind))continue
+      if(await tryInput(direct,probe)!==value||await tryInput(revised,probe)===undefined)continue
+      cases.push(probe)
+      expected.push(value)
+      broken.push(both)
+      found.push(kind)
+      missing.delete(kind)
+      if(!missing.size)break
+    }
+  }
+  if(missing.size){
+    const gaps=[...missing].map(k=>k==='control'?'a passing control':'a test isolating '+bugs[k].file)
+    const failures=[first,second].map((values,i)=>
+      bugs[i].file+' alone failed '+values.filter((v,k)=>v!==expected[k]).length+'/'+values.length)
+    throw new CoverageError('Missing '+gaps.join(' and ')+'. On the original tests '+failures.join(', ')+
+      '. Nearby inputs did not resolve this. Redesign the mutations, keeping the approved rules. Each bug should affect only a subset of valid inputs.')
+  }
+  bugs.forEach((bug,i)=>{
+    bug.caseIndex=found.indexOf(i)
+    bug.witness=cases[bug.caseIndex].name
+  })
+  return {expected,startingPass:broken.filter((v,i)=>v===expected[i]).length}
+}
+
 export async function validateExercise(raw){
   const spec=parse(design,raw)
   let reference={'index.js':spec.index}
@@ -80,39 +164,36 @@ export async function validateExercise(raw){
   const pool=neighbors([...spec.extra,...originals],seen)
   if(originals.length<5)originals.push(...pool.splice(0,5-originals.length))
   assert(originals.length>=5,'Give at least five unique base test inputs.')
-  const n=originals.length
   if(extras.length<2)extras.push(...pool.splice(0,2-extras.length))
-  const all=[...originals,...extras]
   const cores=[reference,starter,revised]
-  ;[reference,starter,revised]=cores.map(files=>layered(files,all))
-  const expected=await evaluate(reference,all)
+  ;[reference,starter,revised]=cores.map(files=>layered(files,[...originals,...extras]))
+  const {expected,startingPass}=await completeBase({cases:originals,extras,reference,starter,revised,direct:cores[0],bugs})
+  const n=originals.length
+  const all=[...originals,...extras]
+  expected.push(...await evaluate(reference,extras))
   const direct=await evaluate(cores[0],all)
   assert(expected.every((v,i)=>v===direct[i]),'Transport changed outputs.')
   const changed=await evaluate(revised,all)
   if(!changed.slice(n).some((v,i)=>v!==expected[n+i])&&pool.length){
-    const before=await evaluate(reference,pool),after=await evaluate(revised,pool)
-    const k=after.findIndex((v,i)=>v!==before[i])
-    if(k>=0){all.push(pool[k]);changed.push(after[k]);expected.push(before[k])}
+    const used=new Set(all.map(t=>inputKey(t.input)))
+    for(const probe of distinct(pool,used)){
+      const before=await tryInput(reference,probe),after=await tryInput(revised,probe)
+      if(before===undefined||after===undefined||before===after)continue
+      if(await tryInput(cores[0],probe)!==before)continue
+      all.push(probe)
+      changed.push(after)
+      expected.push(before)
+      break
+    }
   }
   const base=originals.map((t,i)=>({...t,expected:expected[i]}))
   const updated=all.map((t,i)=>({...t,expected:changed[i]}))
-  const broken=await evaluate(starter,base)
-  assert(broken.some((v,i)=>v===expected[i]),'Include at least one passing control case.')
-  assert(broken.filter((v,i)=>v!==expected[i]).length>=2,'Starter must fail at least two tests.')
-  for(const [i,bug] of bugs.entries()){
-    const partial=await evaluate({...reference,[bug.file]:starter[bug.file]},base)
-    const isolated=await evaluate({...starter,[bug.file]:reference[bug.file]},base)
-    const witness=base.find((c,k)=>partial[k]!==c.expected&&isolated[k]===c.expected&&broken[k]!==c.expected)
-    assert(witness,'Add a test isolating only the defect in '+bug.file)
-    bugs[i].witness=witness.name
-    bugs[i].caseIndex=base.indexOf(witness)
-  }
   assert(changed.slice(n).some((v,i)=>v!==expected[n+i]),'New cases do not exercise the scope change.')
   for(const [files,tests] of [[reference,base],[revised,updated]]){
     const checked=await runTests(files,tests)
     assert(checked.passed===tests.length,'Reference outputs must be stable on repeat execution.')
   }
-  return {starter,reference,revised,base,updated,change,bugs,startingPass:broken.filter((v,i)=>v===expected[i]).length}
+  return {starter,reference,revised,base,updated,change,bugs,startingPass}
 }
 export async function generate(d,llm=ask){
   let problem,previous
@@ -125,6 +206,11 @@ export async function generate(d,llm=ask){
       return {exercise:ex,source:draft}
     }catch(e){
       if(!(e instanceof Problem)||e.status===503)throw e
+      if(e instanceof CoverageError){
+        if(attempt===2)throw new Problem('The generated bugs could not be tested independently with an unaffected example. Try generating the project again with the same brief.',422)
+        // Start fresh on the last retry instead of repeating a bad mutation pair.
+        if(attempt===1)previous=undefined
+      }
       problem=e.message
     }
   }

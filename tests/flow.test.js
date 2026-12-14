@@ -69,7 +69,11 @@ test('validation enforces control cases, two isolated witnesses and a meaningful
   assert.equal(x.bugs.length,2)
   assert.equal(x.startingPass,2)
   await assert.rejects(validateExercise({...project,revision:project.modules[1]}),/scope change/)
-  await assert.rejects(validateExercise({...project,cases:project.cases.slice(1)}),/isolating/)
+  const repaired=await validateExercise({...project,cases:project.cases.slice(1)})
+  assert.deepEqual(repaired.base[repaired.bugs[0].caseIndex].input,c(500,false).input)
+  // A behaviorally equivalent mutation cannot be exposed by adding inputs.
+  const equivalent={...project.modules[0],broken:' >= '}
+  await assert.rejects(validateExercise({...project,modules:[equivalent,project.modules[1]]}),/isolating base\.js/)
   await assert.rejects(validateExercise({...project,index:'module.exports = () => { throw Error("bad") }'}),/Execution/)
 })
 test('invitations, private device, assistant rules, architect, revised tests, final report and archival',async()=>{
@@ -356,4 +360,27 @@ test('report ties edits, custom runs and discussion to the corresponding test ru
   assert.equal(evidence.trialCount,2)
   assert.equal(evidence.finalRun.total,8)
   assert.ok(!evidence.device&&!evidence.invite)
+})
+
+test('approval preserves recovered controls through review, rehearsal and the mid-interview change',async()=>{
+  const {id}=await manager('propose',{context})
+  const allFail={...project,cases:[c(500,false),c(250,true),c(499,true),c(500,true),c(600,true)]}
+  const review=await service({action:'approve',id,brief},owner,async()=>allFail)
+  assert.equal(review.state,'review')
+  assert.equal(review.exercise.startingPass,1)
+  assert.equal(review.exercise.base.length,6)
+  await assert.rejects(manager('release',{id}),/Validate/)
+  const approved=await manager('validate',{id})
+  assert.deepEqual(approved.exercise.base,review.exercise.base)
+  const preview=await manager('rehearse',{id})
+  const first=await manager('run',preview)
+  assert.equal(first.latest.passed,1)
+  assert.equal(first.change,undefined)
+  const files={...first.files,'base.js':project.modules[0].code}
+  const next=await manager('run',{id:preview.id,files})
+  assert.equal(next.change,project.change)
+  assert.equal(next.testCount,8)
+  await manager('finish',{id:preview.id,files:approved.exercise.revised})
+  const final=await manager('detail',{id:preview.id})
+  assert.equal(final.runs.at(-1).passed,8)
 })

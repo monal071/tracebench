@@ -137,7 +137,7 @@ function EditorBrief({d,act,busy,error}){
         {d.context.notes&&<details open={!!missing.length}><summary>Original business notes</summary><p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{d.context.notes}</p></details>}
         <p>Check the business rules, inputs and expected behavior. The candidate should have enough information to diagnose the problem.</p>
         <p>Inspect the generated starter files, defects and test cases before approving the project for independent validation.</p>
-        {busy&&<div role="status" className="notice"><Spinner/>Generating the project and checking that it runs. This can take a minute.</div>}</aside>
+        {busy&&<div role="status" className="notice"><Spinner/>Generating the project and running tests. Tracebench automatically retries if it can’t verify a working example and a separate failure for each bug.</div>}</aside>
     </form></>
 }
 function Review({d,busy,act,error}){
@@ -155,6 +155,7 @@ function Review({d,busy,act,error}){
           {e.bugs.map(b=><div className="bug" key={b.file}><b>{b.file}</b><p>{b.cause}</p><small>Isolated by “{b.witness}”</small></div>)}
           <div className="scope"><h3>Mid-interview change</h3><p>{e.change}</p></div>
           <h2>Test cases</h2>
+          <p>The starter passes {e.startingPass} of {e.base.length} original tests before any fixes. Each bug has a separate failing test.</p>
           <div className="tabs"><button className={!phase?'selected':''} onClick={()=>switchPhase(false)}>Original</button>
             <button className={phase?'selected':''} onClick={()=>switchPhase(true)}>Updated</button></div>
           {(phase?e.updated:e.base).map(c=><details key={c.name} className="testline"><summary>{c.name}</summary>
