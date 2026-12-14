@@ -2,6 +2,7 @@ import {layered} from './layers.js'
 import { z } from 'zod'
 import {ask,manager} from './ai.js'
 import {runTests} from './runner.js'
+import {mutationPairs} from './mutations.js'
 import {assert,parse,Problem,unique} from './common.js'
 
 const source=z.string().min(15).max(4000)
@@ -16,7 +17,7 @@ const directions=[
   'Each helper module exports one function and contains a separate business rule. Provide readable multi-line code with indentation. No packages, side effects, randomness, dates, browser, process or IO.',
   'For each module give the full CORRECT code and ONE exact unique substring of it in correct, with a broken replacement that introduces a realistic independent logic defect. Neither mutation may throw or break syntax.',
   'Choose THREE valid inputs before writing the mutations: a normal input unaffected by either bug, one failing only with bug 1, one failing only with bug 2. Include all three in cases. Avoid unconditional errors or one bug on every branch. No giveaway comments.',
-  'For tiered charges, a possible design is to include one extra unit by mistake in the eligibility helper, and charge only one unit instead of all excess units in the fee helper. Test below, at, one above and several above the limit with a positive rate. Use this pattern only when it fits the brief.',
+  'For tiered charges, use one helper for the boolean tier check and the other to multiply excess units by the rate. Let index.js add the base charge. Do not use a helper that only returns the base price. Possible defects: include one extra unit in eligibility, and charge only one unit instead of all excess units. Test below, at, one above and several above the limit with a positive rate. Use this pattern only when it fits the brief.',
   'Give 6 to 8 distinct base cases, each with a useful behavioral name and flat JSON input. Cover exact thresholds, both sides and combinations. Verify that fixing either bug alone still passes the normal input and fixes its own failing example. The correct code must return a finite integer, short string or boolean.',
   'Create one small but meaningful new business requirement, such as a fee or threshold adjustment. Use the existing input contract. Give a precise candidate-facing change explicitly naming the original rule, the new rule and that other rules are unchanged. Include full updated correct code for one file as revision. The other correct files stay unchanged.',
   'Extra must have 2 new distinct cases testing this change, at least one that gives a DIFFERENT result under the new rule. Use input values that never appeared in cases. Avoid including the expected outcome in names. Do not include expected values. The system computes them.',
@@ -195,6 +196,25 @@ export async function validateExercise(raw){
   }
   return {starter,reference,revised,base,updated,change,bugs,startingPass}
 }
+async function build(draft){
+  try{
+    return {exercise:await validateExercise(draft),source:draft}
+  }catch(error){
+    if(!(error instanceof CoverageError))throw error
+    const spec=parse(design,draft)
+    const tests=[...spec.cases,...Array.from(probes(spec.cases,spec.extra)).slice(0,12)]
+    for(const modules of await mutationPairs(spec,tests)){
+      const source={...spec,modules}
+      try{
+        return {exercise:await validateExercise(source),source}
+      }catch(e){
+        if(!(e instanceof Problem))throw e
+      }
+    }
+    throw error
+  }
+}
+
 export async function generate(d,llm=ask){
   let problem,previous
   for(let attempt=0;attempt<3;attempt++){
@@ -202,12 +222,11 @@ export async function generate(d,llm=ask){
       const draft=await llm('assessment code author',directions,{brief:d.brief,skills:[d.context.primary,d.context.secondary],
         variation:unique(5),previous,correction:problem||d.validationError},5000)
       previous=draft
-      const ex=await validateExercise(draft)
-      return {exercise:ex,source:draft}
+      return await build(draft)
     }catch(e){
       if(!(e instanceof Problem)||e.status===503)throw e
       if(e instanceof CoverageError){
-        if(attempt===2)throw new Problem('The generated bugs could not be tested independently with an unaffected example. Try generating the project again with the same brief.',422)
+        if(attempt===2)throw new Problem('The generated project did not pass validation. '+e.message.split('. On the original tests')[0]+'. Try generating the project again with the same brief.',422)
         // Start fresh on the last retry instead of repeating a bad mutation pair.
         if(attempt===1)previous=undefined
       }

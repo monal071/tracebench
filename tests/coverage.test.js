@@ -90,13 +90,13 @@ test('reserves revision cases and skips speculative inputs that throw',async()=>
 const cancellation={
   ...project,
   index:`const a=require('./low.js'), b=require('./high.js')
-module.exports = input => a(input.usage_count) + b(input.usage_count)`,
+module.exports = input => a(input.usage_count <= 10) + b(input.usage_count >= 10)`,
   modules:[
-    {name:'low.js',code:'module.exports = n => n <= 10 ? 1 : 0',correct:'? 1',broken:'? 2',cause:'Low fee too high'},
-    {name:'high.js',code:'module.exports = n => n >= 10 ? 1 : 0',correct:'? 1',broken:'? 0',cause:'High fee omitted'}
+    {name:'low.js',code:'module.exports = eligible => eligible ? 1 : 0',correct:'? 1',broken:'? 2',cause:'Low fee too high'},
+    {name:'high.js',code:'module.exports = eligible => eligible ? 1 : 0',correct:'? 1',broken:'? 0',cause:'High fee omitted'}
   ],
   cases:[8,9,10,11,12].map(n=>bill(n)),
-  revision:{name:'high.js',code:'module.exports = n => n >= 10 ? 3 : 0'}
+  revision:{name:'high.js',code:'module.exports = eligible => eligible ? 3 : 0'}
 }
 test('cancelling bugs trigger targeted regeneration instead of counting a false control',async()=>{
   const attempts=[]
@@ -118,4 +118,23 @@ test('unrecoverable mutations stop after three attempts without approving a brok
   }),{status:422,message:/same brief/})
   assert.equal(attempts.length,3)
   assert.equal(attempts[2].previous,undefined)
+})
+
+test('replaces overly broad billing mutations without altering the reference, tests or change',async()=>{
+  const draft={...project,cases:[7,9,10,11,12,13].map(n=>bill(n)),modules:[
+    {...project.modules[0],correct:'used <= limit',broken:'used > limit',cause:'Reversed tier'},
+    {...project.modules[1],broken:'units * rate + 1',cause:'Extra charge'}
+  ]}
+  await assert.rejects(validateExercise(draft),/passing control/)
+  let calls=0
+  const {source,exercise}=await generate(billing,async()=>{calls++;return draft})
+  assert.equal(calls,1)
+  assert.notDeepEqual(source.modules,draft.modules)
+  assert.deepEqual(source.modules.map(m=>m.code),draft.modules.map(m=>m.code))
+  assert.deepEqual(source.cases,draft.cases)
+  assert.deepEqual(source.revision,draft.revision)
+  assert.deepEqual(source.extra,draft.extra)
+  assert.deepEqual(exercise.base.slice(0,6).map(t=>t.expected),[100,100,100,105,110,115])
+  assert.ok(exercise.startingPass>0)
+  assert.deepEqual(await validateExercise(JSON.parse(JSON.stringify(source))),exercise)
 })

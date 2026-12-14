@@ -104,7 +104,7 @@ Tracebench checks syntax with Acorn and runs the project in QuickJS compiled to 
 
 Before a link can be issued, the checks must reproduce each bug independently, find an unaffected control case, and confirm that both reference solutions pass their own tests on repeated runs. A new test must distinguish the revised rule. A separate AI review checks the implementation against both specifications.
 
-If the generated tests miss a working example or fail to isolate a bug, Tracebench tries up to 32 additional inputs in QuickJS. A control must match the reference with both bugs present and with each bug alone. This prevents two errors from cancelling each other out. If the search fails, the generator gets the test results and can redesign the bugs within the same three-attempt limit. The approved business rules stay unchanged.
+If the generated tests miss a working example or fail to isolate a bug, Tracebench tries up to 32 additional inputs in QuickJS. A control must match the reference with both bugs present and with each bug alone. This prevents two errors from cancelling each other out. When inputs alone cannot solve the problem, Tracebench [tries alternative defects](server/mutations.js) in the existing expressions and validates the project again. The reference implementation stays unchanged during this search. If necessary, the AI gets the failure details and can regenerate the project within the same three-attempt limit.
 
 **100% Validated** means every configured check passed. Other defects can still exist outside the tested cases.
 
