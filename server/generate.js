@@ -6,7 +6,11 @@ import {mutationPairs} from './mutations.js'
 import {assert,parse,Problem,unique} from './common.js'
 
 const source=z.string().min(15).max(4000)
-const part=z.object({name:z.string().regex(/^[a-z][a-z0-9_-]{0,30}\.js$/),code:source})
+// Match the runner's local require() spelling, including optional ./ and .js.
+const moduleName=z.string().trim()
+  .regex(/^(?:\.\/)?[a-zA-Z][a-zA-Z0-9_-]{0,39}(?:\.js)?$/,'Use a plain JavaScript filename such as tier.js.')
+  .transform(name=>name.replace(/^\.\//,'').replace(/\.js$/,'')+'.js')
+const part=z.object({name:moduleName,code:source})
 const defect=part.extend({correct:z.string().min(1).max(300),broken:z.string().min(1).max(300),cause:z.string().min(4).max(450)})
 const test=z.object({name:z.string().min(2).max(110),input:z.record(z.string(),z.union([z.string().max(120),z.number(),z.boolean()]))})
 const design=z.object({index:source,modules:z.array(defect).length(2),
@@ -14,7 +18,7 @@ const design=z.object({index:source,modules:z.array(defect).length(2),
 const directions=[
   'Write a small, realistic, deterministic JavaScript CommonJS project implementing exactly the approved brief. Return JSON.',
   'index is the full correct index.js. It imports exactly two local helpers using require("./name.js"), and exports one synchronous function via module.exports = function solve(input) { ... }.',
-  'Each helper module exports one function and contains a separate business rule. Provide readable multi-line code with indentation. No packages, side effects, randomness, dates, browser, process or IO.',
+  'Give each helper a short, unique filename such as tier.js or fee.js. Use the same spelling in require and revision. Each helper exports one function and contains a separate business rule. Provide readable multi-line code with indentation. No packages, side effects, randomness, dates, browser, process or IO.',
   'For each module give the full CORRECT code and ONE exact unique substring of it in correct, with a broken replacement that introduces a realistic independent logic defect. Neither mutation may throw or break syntax.',
   'Choose THREE valid inputs before writing the mutations: a normal input unaffected by either bug, one failing only with bug 1, one failing only with bug 2. Include all three in cases. Avoid unconditional errors or one bug on every branch. No giveaway comments.',
   'For tiered charges, use one helper for the boolean tier check and the other to multiply excess units by the rate. Let index.js add the base charge. Do not use a helper that only returns the base price. Possible defects: include one extra unit in eligibility, and charge only one unit instead of all excess units. Test below, at, one above and several above the limit with a positive rate. Use this pattern only when it fits the brief.',

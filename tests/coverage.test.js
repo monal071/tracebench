@@ -138,3 +138,17 @@ test('replaces overly broad billing mutations without altering the reference, te
   assert.ok(exercise.startingPass>0)
   assert.deepEqual(await validateExercise(JSON.parse(JSON.stringify(source))),exercise)
 })
+
+test('model filenames use the same local module names as the runner',async()=>{
+  const draft={...project,
+    index:project.index.replace('./tier.js','./tierCheck').replace('./fee.js','./usageFee.js'),
+    modules:[{...project.modules[0],name:'./tierCheck.js'},{...project.modules[1],name:'usageFee'}],
+    revision:{...project.revision,name:'usageFee.js'}}
+  const exercise=await validateExercise(draft)
+  assert.deepEqual(exercise.bugs.map(b=>b.file),['tierCheck.js','usageFee.js'])
+  assert.ok(exercise.startingPass>0)
+  for(const name of ['../fee.js','lib/fee.js','/fee.js','fee.txt','././fee.js']){
+    await assert.rejects(validateExercise({...draft,revision:{...draft.revision,name}}),/plain JavaScript filename/)
+  }
+  await assert.rejects(validateExercise({...draft,modules:[draft.modules[0],{...draft.modules[1],name:'tierCheck'}]}),/different name/)
+})
